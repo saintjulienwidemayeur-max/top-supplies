@@ -1,4 +1,4 @@
-// TOP Supplies & Infrastructures LLC — site scripts
+// TOP Supplies & Infrastructures LLC - site scripts
 (function () {
   // Mobile menu
   var btn = document.querySelector('.menu-btn');
@@ -81,7 +81,7 @@
       Array.prototype.forEach.call(quote.category.options, function (o) { if (o.value === cat) quote.category.value = cat; });
     }
     if (params.get('part') && quote.parts) {
-      quote.parts.value = params.get('part') + ' — ' + (params.get('qty') || '1');
+      quote.parts.value = params.get('part') + ' x ' + (params.get('qty') || '1');
     }
     var file = quote.querySelector('input[type=file]');
     var fileLabel = document.getElementById('file-label');
