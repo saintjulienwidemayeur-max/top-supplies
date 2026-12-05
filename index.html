@@ -83,7 +83,7 @@
 
 <section class="section services" id="services" aria-labelledby="services-title">
   <div class="wrap">
-    <div class="section-head">
+    <div class="section-head svc-head">
       <div class="titles">
         <div class="eyebrow">Services</div>
         <h2 id="services-title">From China to <span>Miami &amp; Haiti.</span></h2>
@@ -94,6 +94,66 @@
         <span class="svc-count" aria-hidden="true"><b data-svc-current>01</b> / 03</span>
         <button class="svc-arrow" type="button" data-svc-prev aria-label="Previous service"><svg aria-hidden="true" width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M15 6l-6 6 6 6"/></svg></button>
         <button class="svc-arrow" type="button" data-svc-next aria-label="Next service"><svg aria-hidden="true" width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M9 6l6 6-6 6"/></svg></button>
+      </div>
+
+      <!--
+        SHIPPING ROUTE: China -> Miami (USA) and Haiti.
+        Map images (transparent WebP): assets/img/map-china.webp, map-usa.webp, map-haiti.webp
+        Labels are the .route-name texts. The two <svg class="route-lines"> are the animated arrows
+        (route-h = desktop/tablet, route-v = phone); they do not need to be edited when changing copy.
+      -->
+      <div class="route" role="img" aria-label="Shipping route: from China to Miami, USA, and to Haiti">
+        <div class="route-stop route-cn">
+          <img src="assets/img/map-china.webp" alt="" width="460" height="388" loading="lazy" decoding="async">
+          <span class="route-name">China</span>
+        </div>
+
+        <svg class="route-lines route-h" viewBox="0 0 242 290" focusable="false" aria-hidden="true">
+          <defs>
+            <marker id="rh-head" viewBox="0 0 10 10" refX="9" refY="5" markerUnits="userSpaceOnUse" markerWidth="15" markerHeight="15" orient="auto"><path d="M0 0L10 5L0 10z"/></marker>
+          </defs>
+          <path class="flow" d="M10 130C95 130 125 58 230 58" marker-end="url(#rh-head)"/>
+          <path class="flow" d="M10 130C95 130 125 203 230 203" marker-end="url(#rh-head)"/>
+          <circle class="origin" cx="10" cy="130" r="4.5"/>
+          <g class="ship" opacity="0">
+            <rect x="-11" y="-7" width="22" height="14" rx="2"/><path d="M-5 -7v14M0 -7v14M5 -7v14"/>
+            <animateMotion dur="4s" repeatCount="indefinite" path="M10 130C95 130 125 58 230 58"/>
+            <animate attributeName="opacity" values="0;1;1;0" keyTimes="0;.1;.88;1" dur="4s" repeatCount="indefinite"/>
+          </g>
+          <g class="ship" opacity="0">
+            <rect x="-11" y="-7" width="22" height="14" rx="2"/><path d="M-5 -7v14M0 -7v14M5 -7v14"/>
+            <animateMotion dur="4s" begin="1.3s" repeatCount="indefinite" path="M10 130C95 130 125 203 230 203"/>
+            <animate attributeName="opacity" values="0;1;1;0" keyTimes="0;.1;.88;1" dur="4s" begin="1.3s" repeatCount="indefinite"/>
+          </g>
+        </svg>
+
+        <svg class="route-lines route-v" viewBox="0 0 340 64" focusable="false" aria-hidden="true">
+          <defs>
+            <marker id="rv-head" viewBox="0 0 10 10" refX="9" refY="5" markerUnits="userSpaceOnUse" markerWidth="15" markerHeight="15" orient="auto"><path d="M0 0L10 5L0 10z"/></marker>
+          </defs>
+          <path class="flow" d="M170 12C170 42 85 30 85 58" marker-end="url(#rv-head)"/>
+          <path class="flow" d="M170 12C170 42 255 30 255 58" marker-end="url(#rv-head)"/>
+          <circle class="origin" cx="170" cy="12" r="4.5"/>
+          <g class="ship" opacity="0">
+            <rect x="-11" y="-7" width="22" height="14" rx="2"/><path d="M-5 -7v14M0 -7v14M5 -7v14"/>
+            <animateMotion dur="3s" repeatCount="indefinite" path="M170 12C170 42 85 30 85 58"/>
+            <animate attributeName="opacity" values="0;1;1;0" keyTimes="0;.1;.88;1" dur="3s" repeatCount="indefinite"/>
+          </g>
+          <g class="ship" opacity="0">
+            <rect x="-11" y="-7" width="22" height="14" rx="2"/><path d="M-5 -7v14M0 -7v14M5 -7v14"/>
+            <animateMotion dur="3s" begin="1s" repeatCount="indefinite" path="M170 12C170 42 255 30 255 58"/>
+            <animate attributeName="opacity" values="0;1;1;0" keyTimes="0;.1;.88;1" dur="3s" begin="1s" repeatCount="indefinite"/>
+          </g>
+        </svg>
+
+        <div class="route-stop route-us">
+          <img src="assets/img/map-usa.webp" alt="" width="460" height="292" loading="lazy" decoding="async">
+          <span class="route-name">Miami <span>USA</span></span>
+        </div>
+        <div class="route-stop route-ht">
+          <img src="assets/img/map-haiti.webp" alt="" width="380" height="334" loading="lazy" decoding="async">
+          <span class="route-name">Haiti</span>
+        </div>
       </div>
     </div>
 
