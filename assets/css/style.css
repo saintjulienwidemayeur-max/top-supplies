@@ -389,10 +389,3 @@ html.modal-open{overflow:hidden}
   .help-box{display:none}
   .quote-hero .wrap{padding-bottom:140px}
 }
-
-/* Quick part finder: pinned paper note (assets/img/note-paper.webp = paper, pin and shadow) */
-#finder{position:relative;background:url("../img/note-paper.webp") center/100% 100% no-repeat;box-shadow:none;border-radius:0;padding:104px 52px 64px 40px}
-/* fields written on the paper: no boxes, just a line */
-#finder .field select,#finder .field input{background:transparent;border:0;border-bottom:1.5px solid #C9CBCF;border-radius:0;padding:10px 2px}
-#finder .field select:focus,#finder .field input:focus{border-bottom-color:var(--red)}
-@media (max-width:640px){#finder{margin-top:6px;padding:96px 40px 58px 30px}}
