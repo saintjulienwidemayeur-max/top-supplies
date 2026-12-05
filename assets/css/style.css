@@ -332,6 +332,7 @@ html.modal-open{overflow:hidden}
 .catalog .bar span{font-size:14px;color:var(--steel)}
 .products{display:grid;grid-template-columns:repeat(auto-fill,minmax(250px,1fr));gap:20px}
 .prod{border:1px solid var(--line);border-radius:4px;display:flex;flex-direction:column;overflow:hidden;background:#fff}
+.prod[hidden]{display:none}
 .prod:hover{border-color:var(--red)}
 .prod .thumb{height:170px;background:var(--concrete);display:flex;align-items:center;justify-content:center;position:relative}
 .prod .thumb img{height:100%;width:100%;object-fit:contain;padding:14px}
