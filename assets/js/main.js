@@ -60,6 +60,80 @@
     apply(buttons.some(function (b) { return b.dataset.cat === startCat; }) ? startCat : 'all');
   }
 
+  // Services slider (scroll-snap track + arrows + tabs)
+  var slider = document.querySelector('[data-svc-slider]');
+  if (slider) {
+    var track = slider.querySelector('.svc-track');
+    var slides = Array.prototype.slice.call(track.querySelectorAll('.svc-slide'));
+    var tabs = Array.prototype.slice.call(slider.querySelectorAll('[data-svc-go]'));
+    var prevBtn = document.querySelector('[data-svc-prev]');
+    var nextBtn = document.querySelector('[data-svc-next]');
+    var counter = document.querySelector('[data-svc-current]');
+    var active = -1;
+
+    var offsetOf = function (i) { return slides[i].offsetLeft - slides[0].offsetLeft; };
+    var indexNow = function () {
+      var step = slides.length > 1 ? offsetOf(1) : track.clientWidth;
+      return Math.max(0, Math.min(slides.length - 1, Math.round(track.scrollLeft / step)));
+    };
+    var paint = function (i) {
+      if (i === active) return;
+      active = i;
+      tabs.forEach(function (t, n) {
+        if (n === i) t.setAttribute('aria-current', 'true'); else t.removeAttribute('aria-current');
+      });
+      if (prevBtn) prevBtn.disabled = i === 0;
+      if (nextBtn) nextBtn.disabled = i === slides.length - 1;
+      if (counter) counter.textContent = '0' + (i + 1);
+    };
+    var go = function (i) {
+      i = Math.max(0, Math.min(slides.length - 1, i));
+      track.scrollTo({ left: offsetOf(i), behavior: 'smooth' });
+    };
+    var jump = function (i) { // no animation
+      track.style.scrollBehavior = 'auto';
+      track.scrollLeft = offsetOf(i);
+      track.style.scrollBehavior = '';
+      paint(i);
+    };
+
+    tabs.forEach(function (t, n) { t.addEventListener('click', function () { go(n); }); });
+    if (prevBtn) prevBtn.addEventListener('click', function () { go(active - 1); });
+    if (nextBtn) nextBtn.addEventListener('click', function () { go(active + 1); });
+
+    var ticking = false;
+    track.addEventListener('scroll', function () {
+      if (ticking) return;
+      ticking = true;
+      requestAnimationFrame(function () { ticking = false; paint(indexNow()); });
+    }, { passive: true });
+    window.addEventListener('resize', function () { jump(Math.max(active, 0)); });
+
+    // Links like index.html#logistics open the matching slide
+    var fromHash = function () {
+      var id = location.hash.slice(1);
+      slides.forEach(function (s, n) { if (s.id === id) jump(n); });
+    };
+    window.addEventListener('hashchange', fromHash);
+    fromHash();
+    paint(indexNow());
+  }
+
+  // Service pop-ups ("Learn more")
+  Array.prototype.forEach.call(document.querySelectorAll('[data-svc-open]'), function (btn) {
+    var dlg = document.getElementById(btn.getAttribute('data-svc-open'));
+    if (!dlg) return;
+    var pressedOnBackdrop = false;
+    btn.addEventListener('click', function () {
+      if (typeof dlg.showModal === 'function') dlg.showModal(); else dlg.setAttribute('open', '');
+      document.documentElement.classList.add('modal-open');
+    });
+    // close when clicking the dark backdrop (not when a text selection ends there)
+    dlg.addEventListener('pointerdown', function (e) { pressedOnBackdrop = e.target === dlg; });
+    dlg.addEventListener('click', function (e) { if (e.target === dlg && pressedOnBackdrop) dlg.close(); });
+    dlg.addEventListener('close', function () { document.documentElement.classList.remove('modal-open'); });
+  });
+
   // Quick part finder → contact page with prefilled values
   var finder = document.getElementById('finder');
   if (finder) {
