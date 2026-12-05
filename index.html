@@ -163,8 +163,9 @@
         1) the slide below (title + short summary shown on the card)
         2) the <dialog> further down (long text shown when "Learn more" is clicked)
       The three photos are in assets/img/ (service-sourcing.jpg, service-logistics.jpg, service-customs.jpg).
+      Autoplay: data-autoplay on the .svc-slider element = milliseconds per slide (8000 = 8 s), or "off" to start paused.
     -->
-    <div class="svc-slider" data-svc-slider role="region" aria-roledescription="carousel" aria-label="Our services">
+    <div class="svc-slider is-offscreen" data-svc-slider data-autoplay="8000" role="region" aria-roledescription="carousel" aria-label="Our services">
       <div class="svc-track" tabindex="0">
 
         <article class="svc-slide" id="sourcing" role="group" aria-roledescription="slide" aria-label="1 of 3">
@@ -175,8 +176,8 @@
           <div class="svc-body">
             <span class="svc-num" aria-hidden="true">01</span>
             <h3>Product sourcing</h3>
-            <!-- DRAFT COPY (card summary): replace with the client's text -->
-            <p>We find reliable suppliers and manufacturers in China, compare offers and manage your order, so you get the right products at a fair price.</p>
+            <!-- CLIENT COPY (French, card text): replace the paragraph to change it -->
+            <p lang="fr">L'entreprise propose une gamme de services tels que l'approvisionnement en produits en provenance de Chine, l'expédition, l'assurance cargo, l'entreposage, la distribution et les livraisons à Miami et en Haïti.</p>
             <div class="btn-row">
               <button class="btn btn-red" type="button" data-svc-open="svc-sourcing">Learn more<span class="sr-only"> about product sourcing</span></button>
               <a class="link-caps" href="contact.html?cat=Product%20sourcing#quote">Get a quote →</a>
@@ -192,8 +193,8 @@
           <div class="svc-body">
             <span class="svc-num" aria-hidden="true">02</span>
             <h3>Logistics</h3>
-            <!-- DRAFT COPY (card summary): replace with the client's text -->
-            <p>Container loading, freight and trucking, coordinated from the supplier in China to Miami or directly to Haiti.</p>
+            <!-- CLIENT COPY (French, card text): replace the paragraph to change it -->
+            <p lang="fr">Avec plus de 10 ans d'expérience, TSI propose des tarifs compétitifs et des délais de transit efficaces, ce qui en fait un partenaire fiable pour les entreprises souhaitant gérer leurs expéditions et leur logistique internationales en toute simplicité.</p>
             <div class="btn-row">
               <button class="btn btn-red" type="button" data-svc-open="svc-logistics">Learn more<span class="sr-only"> about logistics</span></button>
               <a class="link-caps" href="contact.html?cat=Logistics#quote">Get a quote →</a>
@@ -209,8 +210,8 @@
           <div class="svc-body">
             <span class="svc-num" aria-hidden="true">03</span>
             <h3>Customs brokerage</h3>
-            <!-- DRAFT COPY (card summary): replace with the client's text -->
-            <p>Customs clearance and compliance between China, Miami and Haiti: documents, duties and inspections handled for you.</p>
+            <!-- CLIENT COPY (French, card text): replace the paragraph to change it -->
+            <p lang="fr">Implantée à Miami (Floride) et en Haïti, TSI est spécialisée dans les solutions logistiques mondiales, notamment le courtage en douane, les services d'importation et d'exportation par voie aérienne et maritime, et le transport multimodal.</p>
             <div class="btn-row">
               <button class="btn btn-red" type="button" data-svc-open="svc-customs">Learn more<span class="sr-only"> about customs brokerage</span></button>
               <a class="link-caps" href="contact.html?cat=Customs%20brokerage#quote">Get a quote →</a>
@@ -224,6 +225,10 @@
         <button class="svc-tab" type="button" data-svc-go="0" aria-current="true"><span class="n">01</span><span class="l">Product sourcing</span></button>
         <button class="svc-tab" type="button" data-svc-go="1"><span class="n">02</span><span class="l">Logistics</span></button>
         <button class="svc-tab" type="button" data-svc-go="2"><span class="n">03</span><span class="l">Customs brokerage</span></button>
+        <button class="svc-pause" type="button" data-svc-toggle aria-label="Pause slideshow">
+          <svg class="i-pause" aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" fill="currentColor"><rect x="5" y="4" width="5" height="16" rx="1"/><rect x="14" y="4" width="5" height="16" rx="1"/></svg>
+          <svg class="i-play" aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" fill="currentColor"><path d="M7 4.5v15a1 1 0 0 0 1.5.86l12-7.5a1 1 0 0 0 0-1.72l-12-7.5A1 1 0 0 0 7 4.5z"/></svg>
+        </button>
       </div>
     </div>
 
