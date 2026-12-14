@@ -1,0 +1,7 @@
+# local secrets and tooling, never commit these
+.env
+.env.*
+supabase/.env
+supabase/.temp/
+supabase/functions/.env
+node_modules/

@@ -1,0 +1,15 @@
+# Used by the Supabase CLI (`supabase functions deploy`). See supabase/README.md.
+project_id = "top-supplies-inbox"
+
+# Brevo calls this one without a login, so the platform login check is off.
+# The function protects itself with INBOUND_TOKEN in the URL.
+[functions.inbound-email]
+verify_jwt = false
+
+# Called from admin.html by a signed-in admin. The function also checks public.admins.
+[functions.send-reply]
+verify_jwt = true
+
+# Download of an attachment: admin only.
+[functions.get-attachment]
+verify_jwt = true
