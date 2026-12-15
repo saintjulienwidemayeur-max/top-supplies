@@ -28,6 +28,22 @@ const supabase = createClient(Deno.env.get("SUPABASE_URL")!, secretKey(), {
   auth: { persistSession: false, autoRefreshToken: false },
 });
 
+const PUBLISHABLE = Deno.env.get("SUPABASE_ANON_KEY") || "sb_publishable_l6MOrELJgKvjxJJEpuLzLA_XBnDP-wD";
+
+/** Is this caller an admin? Uses the caller's own session (is_admin()), so it does not depend on the server key. */
+async function callerIsAdmin(jwt: string, userId: string): Promise<boolean> {
+  const asUser = createClient(Deno.env.get("SUPABASE_URL")!, PUBLISHABLE, {
+    global: { headers: { Authorization: `Bearer ${jwt}` } },
+    auth: { persistSession: false, autoRefreshToken: false },
+  });
+  const viaUser = await asUser.rpc("is_admin");
+  if (viaUser.error) console.error("is_admin rpc failed", viaUser.error.message);
+  if (viaUser.data === true) return true;
+  const { data, error } = await supabase.from("admins").select("user_id").eq("user_id", userId).maybeSingle();
+  if (error) console.error("admins lookup failed", error.message, "key kind:", secretKey().slice(0, 9));
+  return !!data;
+}
+
 const reply = (status: number, body: Record<string, unknown>) =>
   new Response(JSON.stringify(body), { status, headers: { ...corsHeaders, "Content-Type": "application/json" } });
 
@@ -40,8 +56,7 @@ Deno.serve(async (req: Request) => {
   const jwt = (req.headers.get("Authorization") ?? "").replace(/^Bearer\s+/i, "");
   const { data: userData, error: userError } = await supabase.auth.getUser(jwt);
   if (userError || !userData?.user) return reply(401, { error: "Please sign in again" });
-  const { data: adminRow } = await supabase.from("admins").select("user_id").eq("user_id", userData.user.id).maybeSingle();
-  if (!adminRow) return reply(403, { error: "This account is not allowed to manage mailboxes" });
+  if (!(await callerIsAdmin(jwt, userData.user.id))) return reply(403, { error: "This account is not allowed to manage mailboxes" });
 
   let body: Record<string, unknown>;
   try {
