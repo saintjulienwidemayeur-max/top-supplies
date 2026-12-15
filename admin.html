@@ -16,7 +16,12 @@
 <body class="adm">
 <header class="adm-bar">
   <img src="assets/img/logo-white.png" alt="TOP Supplies &amp; Infrastructures" width="640" height="200">
-  <span class="adm-title">Inbox</span>
+  <span class="adm-title" id="adm-title">Inbox</span>
+  <nav class="adm-nav" id="adm-nav" aria-label="Sections" hidden>
+    <button type="button" class="is-on" data-section="inbox" aria-current="page">Inbox</button>
+    <button type="button" data-section="customers">Customers</button>
+    <button type="button" data-section="products">Products</button>
+  </nav>
   <span class="adm-user" id="user-email" hidden></span>
   <button class="adm-link" type="button" id="sign-out" hidden>Sign out</button>
 </header>
@@ -44,6 +49,9 @@
     <p>This account is not allowed to open the inbox. Ask the site owner to add it, then sign in again.</p>
     <button class="btn btn-dark" type="button" id="denied-out">Sign out</button>
   </section>
+
+  <section class="adm-data" id="view-customers" hidden aria-label="Customers"></section>
+  <section class="adm-data" id="view-products" hidden aria-label="Products"></section>
 
   <section class="adm-app" id="view-app" hidden>
     <aside class="adm-list" id="list-pane" aria-label="Conversations">
@@ -160,5 +168,6 @@
 <script src="assets/js/vendor/supabase.js"></script>
 <script src="assets/js/admin-config.js"></script>
 <script src="assets/js/admin.js"></script>
+<script src="assets/js/admin-data.js"></script>
 </body>
 </html>

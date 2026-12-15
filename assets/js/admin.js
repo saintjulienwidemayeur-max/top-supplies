@@ -6,12 +6,23 @@
   var cfg = window.ADMIN_CONFIG || {};
   var $ = function (id) { return document.getElementById(id); };
   var VIEWS = ['setup', 'login', 'denied', 'app'];
+  var SECTIONS = ['inbox', 'customers', 'products'];
+  var SECTION_TITLE = { inbox: 'Inbox', customers: 'Customers', products: 'Products' };
 
   var LIST_COLS = 'id,direction,thread_key,from_name,from_email,reply_to,to_email,subject,snippet,received_at,is_read,archived,attachments,mailbox_id';
   var MSG_COLS = 'id,direction,from_name,from_email,reply_to,to_email,subject,body_text,has_html,attachments,received_at';
   var POLL_MS = 30000;
 
   var sb = null;
+  window.AdminApp = {
+    sections: {},
+    get sb() { return sb; },
+    get role() { return state.role; },
+    h: function () { return h.apply(null, arguments); },
+    errorText: function (e) { return errorText(e); },
+    sessionExpired: function (e) { return sessionExpired(e); },
+    signOut: function () { return signOut(); }
+  };
   var state = { role: '', mailbox: 'all', boxes: [], tab: 'inbox', onlyUnread: false, q: '', threads: [], activeKey: null, messages: [], drafts: {}, timer: null, signedIn: false };
 
   // ---------- small helpers ----------
@@ -32,10 +43,30 @@
     return el;
   }
 
+  var section = 'inbox';
+
   function show(name) {
     VIEWS.forEach(function (v) { $('view-' + v).hidden = v !== name; });
     $('sign-out').hidden = name !== 'app';
     $('user-email').hidden = name !== 'app';
+    $('adm-nav').hidden = name !== 'app';
+    if (name === 'app') setSection(section); else { $('view-customers').hidden = true; $('view-products').hidden = true; }
+  }
+
+  // Inbox, Customers, Products: one visible at a time.
+  function setSection(name) {
+    section = SECTIONS.indexOf(name) === -1 ? 'inbox' : name;
+    $('view-app').hidden = section !== 'inbox';
+    $('view-customers').hidden = section !== 'customers';
+    $('view-products').hidden = section !== 'products';
+    document.querySelectorAll('#adm-nav [data-section]').forEach(function (b) {
+      var on = b.getAttribute('data-section') === section;
+      b.classList.toggle('is-on', on);
+      if (on) b.setAttribute('aria-current', 'page'); else b.removeAttribute('aria-current');
+    });
+    $('adm-title').textContent = SECTION_TITLE[section];
+    var api = window.AdminApp;
+    if (section !== 'inbox' && api.sections[section]) api.sections[section].open();
   }
 
   function fmtShort(iso) {
@@ -540,7 +571,7 @@
   async function signOut() {
     state.signedIn = false;
     clearInterval(state.timer);
-    state.threads = []; state.messages = []; state.activeKey = null; state.drafts = {}; state.boxes = []; state.mailbox = 'all'; state.role = ''; $('team-open').hidden = true;
+    state.threads = []; state.messages = []; state.activeKey = null; state.drafts = {}; state.boxes = []; state.mailbox = 'all'; state.role = ''; $('team-open').hidden = true; section = 'inbox';
     await sb.auth.signOut();
     document.title = 'Inbox | TOP Supplies & Infrastructures';
     closeThread();
@@ -577,6 +608,9 @@
     $('mailboxes-open').addEventListener('click', openMailboxes);
     $('mailbox-back').addEventListener('click', closeThread);
     $('team-open').addEventListener('click', openTeam);
+    document.querySelectorAll('#adm-nav [data-section]').forEach(function (b) {
+      b.addEventListener('click', function () { setSection(b.getAttribute('data-section')); });
+    });
     $('team-back').addEventListener('click', closeThread);
     $('team-form').addEventListener('submit', createMember);
     $('mailbox-form').addEventListener('submit', createBox);

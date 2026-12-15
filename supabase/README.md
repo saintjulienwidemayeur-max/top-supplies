@@ -148,3 +148,9 @@ Deploy it like the others (`verify_jwt = true`).
 Migration `20261215010000_roles.sql` adds `admins.role` (owner, sales, accounting), `my_role()` and the table
 privileges the functions need (`service_role`). The `manage-staff` function (owner only, `verify_jwt = true`) lists,
 adds, changes, resets the password of and removes team members. The first admin is the owner.
+
+## Customers and products
+
+Migration `20261215020000_customers_products.sql` adds `public.customers` and `public.products` (USD and HTG prices, both
+optional). Every admin can read; owner and sales can add, edit and delete; accounting is read only. The rules live in the
+database (row level security), the admin only hides the buttons.
