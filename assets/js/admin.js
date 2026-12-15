@@ -6,8 +6,8 @@
   var cfg = window.ADMIN_CONFIG || {};
   var $ = function (id) { return document.getElementById(id); };
   var VIEWS = ['setup', 'login', 'denied', 'app'];
-  var SECTIONS = ['inbox', 'customers', 'products', 'proformas'];
-  var SECTION_TITLE = { inbox: 'Inbox', customers: 'Customers', products: 'Products', proformas: 'Proformas' };
+  var SECTIONS = ['inbox', 'customers', 'products', 'proformas', 'invoices'];
+  var SECTION_TITLE = { inbox: 'Inbox', customers: 'Customers', products: 'Products', proformas: 'Proformas', invoices: 'Invoices' };
 
   var LIST_COLS = 'id,direction,thread_key,from_name,from_email,reply_to,to_email,subject,snippet,received_at,is_read,archived,attachments,mailbox_id';
   var MSG_COLS = 'id,direction,from_name,from_email,reply_to,to_email,subject,body_text,has_html,attachments,received_at';
@@ -21,7 +21,8 @@
     h: function () { return h.apply(null, arguments); },
     errorText: function (e) { return errorText(e); },
     sessionExpired: function (e) { return sessionExpired(e); },
-    signOut: function () { return signOut(); }
+    signOut: function () { return signOut(); },
+    go: function (name, id) { setSection(name); var s = this.sections[name]; if (s && s.openById && id) return s.openById(id); }
   };
   var state = { role: '', mailbox: 'all', boxes: [], tab: 'inbox', onlyUnread: false, q: '', threads: [], activeKey: null, messages: [], drafts: {}, timer: null, signedIn: false };
 
@@ -50,7 +51,7 @@
     $('sign-out').hidden = name !== 'app';
     $('user-email').hidden = name !== 'app';
     $('adm-nav').hidden = name !== 'app';
-    if (name === 'app') setSection(section); else { $('view-customers').hidden = true; $('view-products').hidden = true; $('view-proformas').hidden = true; }
+    if (name === 'app') setSection(section); else { $('view-customers').hidden = true; $('view-products').hidden = true; $('view-proformas').hidden = true; $('view-invoices').hidden = true; }
   }
 
   // Inbox, Customers, Products: one visible at a time.
@@ -60,6 +61,7 @@
     $('view-customers').hidden = section !== 'customers';
     $('view-products').hidden = section !== 'products';
     $('view-proformas').hidden = section !== 'proformas';
+    $('view-invoices').hidden = section !== 'invoices';
     document.querySelectorAll('#adm-nav [data-section]').forEach(function (b) {
       var on = b.getAttribute('data-section') === section;
       b.classList.toggle('is-on', on);

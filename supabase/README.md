@@ -162,3 +162,16 @@ details), `proformas`, `proforma_items` and the functions `save_proforma`, `set_
 Everyone in the admin can read; owner and sales write through the functions only (numbers `PF-YYYY-0001`, checks and
 the lines are saved in one step). An accepted proforma is locked; only drafts can be deleted. Print / PDF uses the
 browser's print dialog (choose "Save as PDF").
+
+## Billing and sending documents
+
+Migration `20261215040000_billing.sql` adds invoices, invoice lines, payments and the functions `save_invoice`,
+`issue_invoice`, `void_invoice`, `delete_invoice`, `record_payment`, `delete_payment`, `convert_proforma_to_invoice`.
+Numbers are `INV-YYYY-0001`. A proforma becomes an invoice with one click (it is then marked accepted). An issued
+invoice cannot be edited; it can be paid (owner and accounting) or voided if it has no payments. A payment can never be
+more than the balance. Roles: owner and accounting do everything; sales can create and issue invoices but not take
+payments.
+
+The `send-document` function (deploy it like the others, `verify_jwt = true`) builds the PDF with pdf-lib and emails it
+with Brevo, from the chosen mailbox, and keeps a copy in the inbox. It fetches the logo from `SITE_URL`
+(default https://top-supplies-99e3.onrender.com).

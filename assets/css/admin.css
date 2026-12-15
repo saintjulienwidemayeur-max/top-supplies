@@ -237,3 +237,28 @@ body.adm{background:var(--concrete);min-height:100vh;display:flex;flex-direction
   .pd-grand td{font-size:15px;font-weight:700;border-top:2px solid #0E1116;padding-top:8px}
   .pd-text{margin-top:16px;break-inside:avoid}.pd-text p:last-child{margin:0;white-space:pre-wrap}
 }
+
+/* Billing */
+.adm-st-issued{background:#DCE8F7;color:#1F4E8C}
+.adm-st-partial{background:#FFF0CC;color:#7A5200}
+.adm-st-paid{background:#DDF1E0;color:#1E6B2C}
+.adm-st-overdue{background:#F8DADC;color:var(--red-dark)}
+.adm-st-void{background:#E4E4E0;color:var(--steel);text-decoration:line-through}
+.adm-kpis{display:grid;grid-template-columns:repeat(3,1fr);gap:12px}
+.adm-kpi{background:#fff;border:1px solid var(--line);padding:14px 16px;display:flex;flex-direction:column;gap:2px}
+.adm-kpi b{font-size:22px;font-family:var(--display);letter-spacing:.02em}
+.adm-kpi .adm-kpi-htg{font-size:16px;color:var(--steel)}
+.adm-kpi-label{font-size:12px;letter-spacing:.08em;text-transform:uppercase;color:var(--steel);font-weight:700}
+.adm-kpi.is-bad b:first-of-type{color:var(--red-dark)}
+.adm-payments{padding-top:6px;border-top:1px solid var(--line)}
+.adm-pays li{justify-content:space-between}
+.adm-payform{display:grid;grid-template-columns:repeat(4,1fr) auto;gap:12px;align-items:end}
+.adm-payform .field input,.adm-payform .field select{padding:10px 12px;font-size:15px}
+@media (max-width:860px){
+  .adm-kpis{grid-template-columns:1fr}
+  .adm-payform{grid-template-columns:1fr 1fr}
+  .adm-payform .btn{grid-column:1/-1}
+  .adm-nav{overflow-x:auto;scrollbar-width:none;flex:1}
+  .adm-nav::-webkit-scrollbar{display:none}
+  .adm-nav button{white-space:nowrap;flex:none}
+}
