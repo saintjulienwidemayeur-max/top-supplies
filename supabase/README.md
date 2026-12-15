@@ -119,7 +119,7 @@ never put a `secret` or `service_role` key there). Then open `https://YOUR-SITE/
 
 ## Known limits
 
-* The inbox shows the 500 most recent messages. No "write a new email" button yet (replies only).
+* The inbox shows the 500 most recent messages. "New email" sends to one address at a time (no CC/BCC, no attachments yet).
 * Brevo's inbound feature may depend on your Brevo plan. Check this in your account before relying on it.
 * Brevo does not sign its webhooks, so the secret token in the URL is the protection. Keep it private. If it leaks, set a new
   `INBOUND_TOKEN` and re-run step 5.

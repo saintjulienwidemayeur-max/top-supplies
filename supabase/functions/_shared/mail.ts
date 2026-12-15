@@ -332,6 +332,38 @@ export function buildReply(orig: OriginalEmail, text: string, cfg: SenderConfig,
 }
 
 // ---------------------------------------------------------------------------
+// Writing a new email (not a reply)
+
+export function validateComposeInput(
+  body: unknown,
+): { ok: true; to: string; subject: string; text: string } | { ok: false; error: string } {
+  if (!isObj(body)) return { ok: false, error: "Invalid request" };
+  const to = typeof body.to === "string" ? body.to.trim().toLowerCase() : "";
+  // Line breaks are removed so a subject can never smuggle in extra mail headers.
+  const subject = typeof body.subject === "string" ? body.subject.replace(/[\r\n\u0000]+/g, " ").trim() : "";
+  const text = typeof body.text === "string" ? body.text.replaceAll("\u0000", "").trim() : "";
+  if (!isEmail(to) || /[,;]/.test(to)) return { ok: false, error: "Enter one valid email address" };
+  if (!subject) return { ok: false, error: "Add a subject" };
+  if (subject.length > 200) return { ok: false, error: "The subject is too long (max 200 characters)" };
+  if (!text) return { ok: false, error: "The message is empty" };
+  if (text.length > MAX_REPLY_CHARS) return { ok: false, error: `The message is too long (max ${MAX_REPLY_CHARS} characters)` };
+  return { ok: true, to, subject, text };
+}
+
+/** Body for Brevo's POST /v3/smtp/email for a brand new message. */
+export function buildNewMessage(to: string, subject: string, text: string, cfg: SenderConfig): Record<string, unknown> {
+  return {
+    sender: { name: cfg.senderName, email: cfg.senderEmail },
+    to: [{ email: to }],
+    replyTo: { email: cfg.replyToEmail, name: cfg.senderName },
+    subject,
+    textContent: text,
+    htmlContent: textToHtml(text),
+    tags: ["admin-new"],
+  };
+}
+
+// ---------------------------------------------------------------------------
 // Attachments
 
 /** A file name that is safe to offer for download. */

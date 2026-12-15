@@ -1,4 +1,7 @@
-// Sends a reply to an email in the admin inbox, through Brevo, and saves it in public.emails.
+// Sends an email from the admin inbox through Brevo and saves a copy in public.emails.
+// Two kinds of request (both need a signed-in admin):
+//   reply:  { reply_to_id: "<uuid of a message>", text: "..." }
+//   new:    { to: "someone@example.com", subject: "...", text: "..." }
 //
 // Called from admin.html with the signed-in admin's session (verify_jwt stays on). The function also
 // checks that the user is listed in public.admins.
@@ -6,14 +9,23 @@
 // Secrets to set (see supabase/README.md):
 //   BREVO_API_KEY   Brevo API key (never put it in the website)
 // Optional (the defaults below are the ones for this site):
-//   SENDER_EMAIL    address replies are sent from, on a domain verified in Brevo.
+//   SENDER_EMAIL    address mail is sent from, a sender verified in Brevo.
 //                   Default: info@topsuppliesonline.com
 //   SENDER_NAME     default "TOP Supplies & Infrastructures"
 //   REPLY_TO_EMAIL  address on the Brevo inbound subdomain, so the customer's answer comes back
 //                   into the inbox. Default: inbox@reply.topsuppliesonline.com
 
 import { createClient } from "npm:@supabase/supabase-js@2";
-import { buildReply, isEmail, normalizeSubject, normId, type OriginalEmail, validateReplyInput } from "../_shared/mail.ts";
+import {
+  buildNewMessage,
+  buildReply,
+  isEmail,
+  normalizeSubject,
+  normId,
+  type OriginalEmail,
+  validateComposeInput,
+  validateReplyInput,
+} from "../_shared/mail.ts";
 
 let corsHeaders: Record<string, string> = {
   "Access-Control-Allow-Origin": "*",
@@ -44,6 +56,29 @@ const supabase = createClient(Deno.env.get("SUPABASE_URL")!, secretKey(), {
 const reply = (status: number, body: Record<string, unknown>) =>
   new Response(JSON.stringify(body), { status, headers: { ...corsHeaders, "Content-Type": "application/json" } });
 
+/** Sends one message through Brevo. */
+async function sendViaBrevo(apiKey: string, payload: Record<string, unknown>): Promise<{ ok: true; messageId: string | null } | { ok: false; status: number; error: string }> {
+  let res: Response;
+  try {
+    res = await fetch("https://api.brevo.com/v3/smtp/email", {
+      method: "POST",
+      headers: { "api-key": apiKey, "content-type": "application/json", accept: "application/json" },
+      body: JSON.stringify(payload),
+      signal: AbortSignal.timeout(20_000),
+    });
+  } catch (e) {
+    console.error("brevo request failed", e);
+    return { ok: false, status: 502, error: "Could not reach Brevo, nothing was sent. Try again." };
+  }
+  const body = await res.json().catch(() => ({}));
+  if (!res.ok) {
+    console.error("brevo error", res.status, JSON.stringify(body));
+    const hint = typeof body?.message === "string" ? `: ${body.message}` : "";
+    return { ok: false, status: 502, error: `Brevo refused the message${hint}` };
+  }
+  return { ok: true, messageId: normId(body?.messageId) };
+}
+
 Deno.serve(async (req: Request) => {
   if (req.method === "OPTIONS") return new Response("ok", { headers: corsHeaders });
   if (req.method !== "POST") return reply(405, { error: "Method not allowed" });
@@ -62,8 +97,6 @@ Deno.serve(async (req: Request) => {
   } catch {
     return reply(400, { error: "Invalid request" });
   }
-  const input = validateReplyInput(body);
-  if (!input.ok) return reply(400, { error: input.error });
 
   const apiKey = Deno.env.get("BREVO_API_KEY") ?? "";
   const senderEmail = (Deno.env.get("SENDER_EMAIL") || "info@topsuppliesonline.com").trim().toLowerCase();
@@ -77,6 +110,49 @@ Deno.serve(async (req: Request) => {
     replyToEmail: isEmail(replyToEmail) ? replyToEmail : senderEmail,
   };
 
+  const asObject = (body && typeof body === "object" ? body : {}) as Record<string, unknown>;
+  const isNewMessage = asObject.reply_to_id === undefined && asObject.to !== undefined;
+
+  // ---- A new email -------------------------------------------------------
+  if (isNewMessage) {
+    const input = validateComposeInput(body);
+    if (!input.ok) return reply(400, { error: input.error });
+
+    const sent = await sendViaBrevo(apiKey, buildNewMessage(input.to, input.subject, input.text, cfg));
+    if (!sent.ok) return reply(sent.status, { error: sent.error });
+
+    const threadKey = crypto.randomUUID();
+    const { data: saved, error: saveError } = await supabase
+      .from("emails")
+      .insert({
+        direction: "out",
+        thread_key: threadKey,
+        message_id: sent.messageId,
+        from_name: cfg.senderName,
+        from_email: cfg.senderEmail,
+        to_email: input.to,
+        subject: input.subject,
+        subject_norm: normalizeSubject(input.subject),
+        body_text: input.text,
+        is_read: true,
+        received_at: new Date().toISOString(),
+      })
+      .select("id")
+      .maybeSingle();
+    if (saveError) console.error("saving the sent copy failed", saveError);
+
+    return reply(200, {
+      ok: true,
+      id: saved?.id ?? null,
+      thread_key: saveError ? null : threadKey,
+      warning: saveError ? "Sent, but the copy could not be saved" : undefined,
+    });
+  }
+
+  // ---- A reply -----------------------------------------------------------
+  const input = validateReplyInput(body);
+  if (!input.ok) return reply(400, { error: input.error });
+
   const { data: orig, error: origError } = await supabase
     .from("emails")
     .select("direction, from_name, from_email, reply_to, to_email, subject, message_id, thread_key")
@@ -88,34 +164,16 @@ Deno.serve(async (req: Request) => {
   const { payload, toEmail, subject } = buildReply(orig as OriginalEmail, input.text, cfg);
   if (!isEmail(toEmail)) return reply(422, { error: "This message has no valid address to reply to" });
 
-  // Send through Brevo.
-  let brevoRes: Response;
-  try {
-    brevoRes = await fetch("https://api.brevo.com/v3/smtp/email", {
-      method: "POST",
-      headers: { "api-key": apiKey, "content-type": "application/json", accept: "application/json" },
-      body: JSON.stringify(payload),
-      signal: AbortSignal.timeout(20_000),
-    });
-  } catch (e) {
-    console.error("brevo request failed", e);
-    return reply(502, { error: "Could not reach Brevo, nothing was sent. Try again." });
-  }
-  const brevoBody = await brevoRes.json().catch(() => ({}));
-  if (!brevoRes.ok) {
-    console.error("brevo error", brevoRes.status, JSON.stringify(brevoBody));
-    const hint = typeof brevoBody?.message === "string" ? `: ${brevoBody.message}` : "";
-    return reply(502, { error: `Brevo refused the message${hint}` });
-  }
+  const sent = await sendViaBrevo(apiKey, payload);
+  if (!sent.ok) return reply(sent.status, { error: sent.error });
 
   // Keep a copy. If this fails the mail was still sent, so do not return an error (a retry would send it twice).
-  const now = new Date().toISOString();
   const { data: saved, error: saveError } = await supabase
     .from("emails")
     .insert({
       direction: "out",
       thread_key: (orig as OriginalEmail).thread_key,
-      message_id: normId(brevoBody?.messageId),
+      message_id: sent.messageId,
       in_reply_to: (orig as OriginalEmail).message_id,
       from_name: cfg.senderName,
       from_email: cfg.senderEmail,
@@ -124,7 +182,7 @@ Deno.serve(async (req: Request) => {
       subject_norm: normalizeSubject(subject),
       body_text: input.text,
       is_read: true,
-      received_at: now,
+      received_at: new Date().toISOString(),
     })
     .select("id")
     .maybeSingle();

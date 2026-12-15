@@ -255,6 +255,7 @@
     state.messages = [];
     setStatus('');
     $('read-empty').hidden = true;
+    $('compose-form').hidden = true;
     $('read-body').hidden = false;
     $('view-app').classList.add('is-reading');
     renderList();
@@ -273,6 +274,7 @@
     state.activeKey = null;
     state.messages = [];
     $('read-body').hidden = true;
+    $('compose-form').hidden = true;
     $('read-empty').hidden = false;
     $('view-app').classList.remove('is-reading');
     renderList();
@@ -295,6 +297,53 @@
     setStatus((res.data && res.data.warning) || 'Sent.');
     await loadThread(state.activeKey);
     await loadList(true);
+  }
+
+  // ---------- writing a new email ----------
+  function setComposeStatus(text, isError) {
+    var el = $('compose-status');
+    el.textContent = text || '';
+    el.classList.toggle('adm-error', !!isError);
+  }
+
+  function openCompose() {
+    if (state.activeKey) state.drafts[state.activeKey] = $('reply-text').value;
+    state.activeKey = null;
+    state.messages = [];
+    $('read-empty').hidden = true;
+    $('read-body').hidden = true;
+    $('compose-form').hidden = false;
+    $('view-app').classList.add('is-reading');
+    setComposeStatus('');
+    renderList();
+    $('compose-to').focus();
+  }
+
+  async function sendCompose(ev) {
+    ev.preventDefault();
+    var to = $('compose-to').value.trim();
+    var subject = $('compose-subject').value.trim();
+    var text = $('compose-text').value.trim();
+    if (!to || !subject || !text) return setComposeStatus('Fill in the address, the subject and the message.', true);
+    var button = $('compose-send');
+    button.disabled = true;
+    setComposeStatus('Sending...');
+    var res = await sb.functions.invoke('send-reply', { body: { to: to, subject: subject, text: text } });
+    button.disabled = false;
+    if (res.error) return setComposeStatus(await errorText(res.error), true);
+    $('compose-to').value = '';
+    $('compose-subject').value = '';
+    $('compose-text').value = '';
+    setComposeStatus('');
+    await loadList(true);
+    if (res.data && res.data.thread_key) {
+      await openThread(res.data.thread_key);
+      setStatus(res.data.warning || 'Sent.');
+    } else {
+      closeThread();
+      $('list-empty').hidden = false;
+      $('list-empty').textContent = res.data && res.data.warning ? res.data.warning : 'Sent.';
+    }
   }
 
   async function toggleArchive() {
@@ -354,6 +403,10 @@
     $('sign-out').addEventListener('click', signOut);
     $('denied-out').addEventListener('click', signOut);
     $('reply-form').addEventListener('submit', sendReply);
+    $('compose-open').addEventListener('click', openCompose);
+    $('compose-form').addEventListener('submit', sendCompose);
+    $('compose-cancel').addEventListener('click', closeThread);
+    $('compose-back').addEventListener('click', closeThread);
     $('archive').addEventListener('click', toggleArchive);
     $('back').addEventListener('click', closeThread);
     $('refresh').addEventListener('click', function () { loadList(); });

@@ -1,6 +1,7 @@
 // Run with:  deno test supabase/functions/_shared/
 import assert from "node:assert/strict";
 import {
+  buildNewMessage,
   buildReply,
   type EmailRow,
   htmlToText,
@@ -14,6 +15,7 @@ import {
   replySubject,
   textToHtml,
   tokenMatches,
+  validateComposeInput,
   validateReplyInput,
 } from "./mail.ts";
 
@@ -219,4 +221,27 @@ Deno.test("attachments", () => {
   assert.equal(pickAttachment(list, 7), null);
   assert.equal(pickAttachment(list, "0"), null);
   assert.equal(pickAttachment(null, 0), null);
+});
+
+Deno.test("new email: validation", () => {
+  const ok = validateComposeInput({ to: "  Client@Example.com ", subject: "Quote\r\nBcc: evil@x.com", text: " Hello " });
+  assert.deepEqual(ok, { ok: true, to: "client@example.com", subject: "Quote Bcc: evil@x.com", text: "Hello" }); // no header injection
+  assert.equal(validateComposeInput({ to: "nope", subject: "s", text: "t" }).ok, false);
+  assert.equal(validateComposeInput({ to: "a@b.co,c@d.co", subject: "s", text: "t" }).ok, false); // one recipient only
+  assert.equal(validateComposeInput({ to: "a@b.co;c@d.co", subject: "s", text: "t" }).ok, false);
+  assert.equal(validateComposeInput({ to: "a@b.co", subject: "  ", text: "t" }).ok, false);
+  assert.equal(validateComposeInput({ to: "a@b.co", subject: "x".repeat(201), text: "t" }).ok, false);
+  assert.equal(validateComposeInput({ to: "a@b.co", subject: "s", text: "" }).ok, false);
+  assert.equal(validateComposeInput({ to: "a@b.co", subject: "s", text: "x".repeat(20_001) }).ok, false);
+  assert.equal(validateComposeInput(null).ok, false);
+});
+
+Deno.test("new email: Brevo request", () => {
+  const cfg = { senderName: "TOP Supplies", senderEmail: "contact@topsuppliesonline.com", replyToEmail: "inbox@reply.topsuppliesonline.com" };
+  const p = buildNewMessage("client@example.com", "Hello", "Line <1>\nLine 2", cfg);
+  assert.deepEqual(p.sender, { name: "TOP Supplies", email: "contact@topsuppliesonline.com" });
+  assert.deepEqual(p.to, [{ email: "client@example.com" }]);
+  assert.deepEqual(p.replyTo, { email: "inbox@reply.topsuppliesonline.com", name: "TOP Supplies" });
+  assert.equal(p.headers, undefined); // nothing to thread with
+  assert.ok(!String(p.htmlContent).includes("<1>") && String(p.htmlContent).includes("&lt;1&gt;"));
 });
