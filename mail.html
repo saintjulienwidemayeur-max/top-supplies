@@ -1,0 +1,180 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Mail | TOP Supplies &amp; Infrastructures</title>
+<meta name="robots" content="noindex, nofollow">
+<meta name="theme-color" content="#0E1116">
+<link rel="icon" href="assets/img/favicon.svg" type="image/svg+xml">
+<link rel="manifest" href="/manifest.webmanifest">
+<link rel="apple-touch-icon" href="/assets/img/mail-180.png">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<meta name="apple-mobile-web-app-title" content="TOP Mail">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Barlow+Condensed:wght@600;700;800&family=Barlow:wght@400;500;600;700&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="assets/css/style.css">
+<link rel="stylesheet" href="assets/css/admin.css">
+</head>
+<body class="adm adm-mailmode">
+<header class="adm-bar">
+  <img src="assets/img/logo-white.png" alt="TOP Supplies &amp; Infrastructures" width="640" height="200">
+  <span class="adm-title" id="adm-title">Mail</span>
+  <nav class="adm-nav" id="adm-nav" aria-label="Sections" hidden>
+    <button type="button" class="is-on" data-section="inbox" aria-current="page">Inbox</button>
+    <button type="button" data-section="customers">Customers</button>
+    <button type="button" data-section="products">Products</button>
+    <button type="button" data-section="proformas">Proformas</button>
+    <button type="button" data-section="invoices">Invoices</button>
+  </nav>
+  <span class="adm-user" id="user-email" hidden></span>
+  <button class="adm-link" type="button" id="notify-btn" hidden>Notifications</button>
+  <button class="adm-link" type="button" id="sign-out" hidden>Sign out</button>
+</header>
+
+<main>
+  <!-- Shown until assets/js/admin-config.js is filled in -->
+  <section class="adm-card" id="view-setup" hidden>
+    <h1>Inbox not connected yet</h1>
+    <p>This page needs the Supabase project details. Open <code>assets/js/admin-config.js</code> and fill in
+    <code>supabaseUrl</code> and <code>supabaseKey</code>. Steps: <code>supabase/README.md</code>.</p>
+  </section>
+
+  <section class="adm-card" id="view-login" hidden>
+    <h1>Sign in</h1>
+    <form id="login-form" novalidate>
+      <label class="field">Email<input type="email" id="login-email" autocomplete="username" required></label>
+      <label class="field">Password<input type="password" id="login-password" autocomplete="current-password" required></label>
+      <p class="adm-error" id="login-error" role="alert" hidden></p>
+      <button class="btn btn-red" type="submit" id="login-button">Sign in</button>
+    </form>
+  </section>
+
+  <section class="adm-card" id="view-denied" hidden>
+    <h1>No access</h1>
+    <p>This account is not allowed to open the inbox. Ask the site owner to add it, then sign in again.</p>
+    <button class="btn btn-dark" type="button" id="denied-out">Sign out</button>
+  </section>
+
+
+  <section class="adm-app" id="view-app" hidden>
+    <aside class="adm-list" id="list-pane" aria-label="Conversations">
+      <div class="adm-tools">
+        <button class="btn btn-red btn-sm adm-compose-btn" type="button" id="compose-open">New email</button>
+        <div class="adm-tabs" role="tablist">
+          <button type="button" role="tab" class="is-on" data-tab="inbox" aria-selected="true">Inbox <b id="count-inbox"></b></button>
+          <button type="button" role="tab" data-tab="archived" aria-selected="false">Archived</button>
+        </div>
+        <div class="adm-boxrow">
+          <label class="sr-only" for="mailbox-filter">Mailbox</label>
+          <select id="mailbox-filter"><option value="all">All mailboxes</option></select>
+          <button class="adm-link" type="button" id="mailboxes-open">Mailboxes</button>
+          <button class="adm-link" type="button" id="team-open" hidden>Team</button>
+        </div>
+        <div class="adm-search">
+          <label class="sr-only" for="q">Search</label>
+          <input type="search" id="q" placeholder="Search name, email, subject">
+          <label class="adm-check"><input type="checkbox" id="only-unread"> Unread</label>
+          <button class="adm-icon" type="button" id="refresh" aria-label="Refresh" title="Refresh">&#8635;</button>
+        </div>
+      </div>
+      <p class="adm-empty" id="list-empty" hidden></p>
+      <ul class="adm-threads" id="threads"></ul>
+    </aside>
+
+    <article class="adm-read" id="read-pane" aria-live="polite">
+      <p class="adm-empty adm-pick" id="read-empty">Select a conversation.</p>
+      <div id="read-body" hidden>
+        <header class="adm-read-head">
+          <button class="adm-link adm-back" type="button" id="back">&larr; Inbox</button>
+          <h2 id="read-subject" tabindex="-1"></h2>
+          <button class="btn btn-dark btn-sm" type="button" id="archive">Archive</button>
+        </header>
+        <div id="messages"></div>
+        <form class="adm-reply" id="reply-form">
+          <label class="sr-only" for="reply-text">Your reply</label>
+          <textarea id="reply-text" rows="4" maxlength="20000" placeholder="Write your reply"></textarea>
+          <div class="adm-reply-foot">
+            <span id="reply-to" class="adm-muted"></span>
+            <span id="reply-status" class="adm-muted" role="status"></span>
+            <button class="btn btn-red btn-sm" type="submit" id="reply-send">Send reply</button>
+          </div>
+        </form>
+      </div>
+
+      <section class="adm-compose" id="team-panel" hidden aria-labelledby="team-title">
+        <header class="adm-read-head">
+          <button class="adm-link adm-back" type="button" id="team-back">&larr; Inbox</button>
+          <h2 id="team-title" tabindex="-1">Team</h2>
+        </header>
+        <div class="adm-compose-body">
+          <p class="adm-muted">Owner: everything, and manages the team. Sales: inbox, customers, products and proformas. Accounting: invoices and payments, and can read the rest.</p>
+          <ul class="adm-boxes" id="team-list"></ul>
+          <form id="team-form" class="adm-boxform" novalidate>
+            <h3>Add a team member</h3>
+            <label class="field">Name<input type="text" id="team-name" maxlength="80" required></label>
+            <label class="field">Email<input type="email" id="team-email" maxlength="254" autocomplete="off" required></label>
+            <label class="field">Role
+              <select id="team-role"><option value="sales">Sales</option><option value="accounting">Accounting</option><option value="owner">Owner</option></select>
+            </label>
+            <label class="field">Password (10 characters or more)<input type="text" id="team-password" minlength="10" maxlength="72" autocomplete="off" required></label>
+            <div class="adm-reply-foot">
+              <span id="team-status" class="adm-muted" role="status"></span>
+              <button class="btn btn-red btn-sm" type="submit" id="team-create">Add member</button>
+            </div>
+          </form>
+        </div>
+      </section>
+
+      <section class="adm-compose" id="mailbox-panel" hidden aria-labelledby="mailbox-title">
+        <header class="adm-read-head">
+          <button class="adm-link adm-back" type="button" id="mailbox-back">&larr; Inbox</button>
+          <h2 id="mailbox-title" tabindex="-1">Mailboxes</h2>
+        </header>
+        <div class="adm-compose-body">
+          <ul class="adm-boxes" id="mailbox-list"></ul>
+          <form id="mailbox-form" class="adm-boxform" novalidate>
+            <h3>Create a mailbox</h3>
+            <label class="field">Name<input type="text" id="mailbox-name" maxlength="60" placeholder="Sales" required></label>
+            <label class="field">Address
+              <span class="adm-addr"><input type="text" id="mailbox-local" maxlength="64" placeholder="sales" autocomplete="off" autocapitalize="none" required><span>@topsuppliesonline.com</span></span>
+            </label>
+            <div class="adm-reply-foot">
+              <span id="mailbox-status" class="adm-muted" role="status"></span>
+              <button class="btn btn-red btn-sm" type="submit" id="mailbox-create">Create mailbox</button>
+            </div>
+          </form>
+          <p class="adm-muted" id="mailbox-help"></p>
+        </div>
+      </section>
+
+      <form class="adm-compose" id="compose-form" hidden novalidate>
+        <header class="adm-read-head">
+          <button class="adm-link adm-back" type="button" id="compose-back">&larr; Inbox</button>
+          <h2 id="compose-title" tabindex="-1">New email</h2>
+        </header>
+        <div class="adm-compose-body">
+          <label class="field">From<select id="compose-from"></select></label>
+          <label class="field">To<input type="email" id="compose-to" autocomplete="off" maxlength="254" placeholder="name@example.com" required></label>
+          <label class="field">Subject<input type="text" id="compose-subject" maxlength="200" required></label>
+          <label class="field">Message<textarea id="compose-text" rows="12" maxlength="20000" required></textarea></label>
+          <div class="adm-reply-foot">
+            <span id="compose-status" class="adm-muted" role="status"></span>
+            <button class="btn btn-dark btn-sm" type="button" id="compose-cancel">Cancel</button>
+            <button class="btn btn-red btn-sm" type="submit" id="compose-send">Send email</button>
+          </div>
+        </div>
+      </form>
+    </article>
+  </section>
+</main>
+
+<script src="assets/js/vendor/supabase.js"></script>
+<script src="assets/js/admin-config.js"></script>
+<script src="assets/js/admin.js"></script>
+
+</body>
+</html>

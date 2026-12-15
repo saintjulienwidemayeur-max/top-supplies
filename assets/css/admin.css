@@ -271,3 +271,10 @@ body.adm{background:var(--concrete);min-height:100vh;display:flex;flex-direction
 .adm-prod{display:flex;align-items:center;gap:12px;text-align:left}
 .adm-thumb{width:44px;height:44px;object-fit:cover;border:1px solid var(--line);flex:none;background:#fff}
 .adm-thumb-none{background:var(--concrete)}
+
+/* Installed app (mail.html) */
+@media (display-mode: standalone){
+  .adm-bar{padding-top:env(safe-area-inset-top);height:calc(56px + env(safe-area-inset-top))}
+  .adm-app{height:calc(100dvh - 56px - env(safe-area-inset-top))}
+  body.adm{padding-bottom:env(safe-area-inset-bottom)}
+}

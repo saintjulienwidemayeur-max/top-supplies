@@ -1,0 +1,16 @@
+{
+  "name": "TOP Mail",
+  "short_name": "TOP Mail",
+  "description": "The TOP Supplies & Infrastructures mailbox",
+  "start_url": "/mail.html",
+  "scope": "/",
+  "display": "standalone",
+  "orientation": "portrait",
+  "background_color": "#0E1116",
+  "theme_color": "#0E1116",
+  "icons": [
+    { "src": "/assets/img/mail-192.png", "sizes": "192x192", "type": "image/png", "purpose": "any" },
+    { "src": "/assets/img/mail-512.png", "sizes": "512x512", "type": "image/png", "purpose": "any" },
+    { "src": "/assets/img/mail-maskable-512.png", "sizes": "512x512", "type": "image/png", "purpose": "maskable" }
+  ]
+}

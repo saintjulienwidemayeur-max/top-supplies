@@ -44,30 +44,29 @@
     return el;
   }
 
+  var MAIL_MODE = document.body.classList.contains('adm-mailmode');   // mail.html: the installable mailbox-only app
   var section = 'inbox';
+  function setView(id, hidden) { var el = $('view-' + id); if (el) el.hidden = hidden; }
 
   function show(name) {
     VIEWS.forEach(function (v) { $('view-' + v).hidden = v !== name; });
     $('sign-out').hidden = name !== 'app';
     $('user-email').hidden = name !== 'app';
-    $('adm-nav').hidden = name !== 'app';
-    if (name === 'app') setSection(section); else { $('view-customers').hidden = true; $('view-products').hidden = true; $('view-proformas').hidden = true; $('view-invoices').hidden = true; }
+    $('adm-nav').hidden = name !== 'app' || MAIL_MODE;
+    if (name === 'app') setSection(section); else ['customers', 'products', 'proformas', 'invoices'].forEach(function (id) { setView(id, true); });
   }
 
   // Inbox, Customers, Products: one visible at a time.
   function setSection(name) {
-    section = SECTIONS.indexOf(name) === -1 ? 'inbox' : name;
+    section = MAIL_MODE || SECTIONS.indexOf(name) === -1 ? 'inbox' : name;
     $('view-app').hidden = section !== 'inbox';
-    $('view-customers').hidden = section !== 'customers';
-    $('view-products').hidden = section !== 'products';
-    $('view-proformas').hidden = section !== 'proformas';
-    $('view-invoices').hidden = section !== 'invoices';
+    ['customers', 'products', 'proformas', 'invoices'].forEach(function (id) { setView(id, section !== id); });
     document.querySelectorAll('#adm-nav [data-section]').forEach(function (b) {
       var on = b.getAttribute('data-section') === section;
       b.classList.toggle('is-on', on);
       if (on) b.setAttribute('aria-current', 'page'); else b.removeAttribute('aria-current');
     });
-    $('adm-title').textContent = SECTION_TITLE[section];
+    $('adm-title').textContent = MAIL_MODE ? 'Mail' : SECTION_TITLE[section];
     var api = window.AdminApp;
     if (section !== 'inbox' && api.sections[section]) api.sections[section].open();
   }
@@ -336,7 +335,37 @@
 
     var unreadThreads = state.threads.filter(function (t) { return !t.archived && t.unread > 0; }).length;
     $('count-inbox').textContent = unreadThreads ? '(' + unreadThreads + ')' : '';
-    document.title = (unreadThreads ? '(' + unreadThreads + ') ' : '') + 'Inbox | TOP Supplies & Infrastructures';
+    document.title = (unreadThreads ? '(' + unreadThreads + ') ' : '') + (MAIL_MODE ? 'Mail' : 'Inbox') + ' | TOP Supplies & Infrastructures';
+    try {
+      if (navigator.setAppBadge) { if (unreadThreads) navigator.setAppBadge(unreadThreads); else navigator.clearAppBadge(); }
+    } catch (e) { /* badges are optional */ }
+  }
+
+  // A system notification for new mail, while the app is open or running in the background (a real push needs a server).
+  function notifyNew(silent, unreadBefore) {
+    if (!MAIL_MODE || !silent || !('Notification' in window) || Notification.permission !== 'granted' || !document.hidden) return;
+    var unreadNow = state.threads.reduce(function (n, t) { return n + t.unread; }, 0);
+    if (unreadNow <= unreadBefore) return;
+    var newest = state.threads.filter(function (t) { return t.unread > 0; })[0];
+    if (!newest) return;
+    var title = newest.who, body = newest.subject;
+    if (navigator.serviceWorker && navigator.serviceWorker.ready) {
+      navigator.serviceWorker.ready.then(function (reg) { return reg.showNotification(title, { body: body, icon: '/assets/img/mail-192.png', tag: 'top-mail-new' }); }).catch(function () {});
+    } else {
+      try { new Notification(title, { body: body, icon: '/assets/img/mail-192.png' }); } catch (e) { /* ignore */ }
+    }
+  }
+
+  function setupApp() {
+    if (!MAIL_MODE) return;
+    if ('serviceWorker' in navigator) navigator.serviceWorker.register('/sw.js').catch(function () { /* the app works without it */ });
+    var btn = $('notify-btn');
+    if (btn && 'Notification' in window && Notification.permission === 'default') {
+      btn.hidden = false;
+      btn.addEventListener('click', function () {
+        Notification.requestPermission().then(function () { btn.hidden = true; });
+      });
+    }
   }
 
   async function loadList(silent) {
@@ -347,7 +376,9 @@
       return;
     }
     var before = state.threads.find(function (t) { return t.key === state.activeKey; });
+    var unreadBefore = state.threads.reduce(function (n, t) { return n + t.unread; }, 0);
     state.threads = buildThreads(res.data || []);
+    notifyNew(silent, unreadBefore);
     renderList();
     var after = state.threads.find(function (t) { return t.key === state.activeKey; });
     // New message in the conversation that is open: show it without losing what is typed.
@@ -601,6 +632,7 @@
   // ---------- start ----------
   function init() {
     if (!cfg.supabaseUrl || !cfg.supabaseKey || !window.supabase) return show('setup');
+    setupApp();
     sb = window.supabase.createClient(cfg.supabaseUrl, cfg.supabaseKey, { auth: { persistSession: true, autoRefreshToken: true } });
 
     $('login-form').addEventListener('submit', login);

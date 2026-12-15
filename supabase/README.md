@@ -175,3 +175,13 @@ payments.
 The `send-document` function (deploy it like the others, `verify_jwt = true`) builds the PDF with pdf-lib and emails it
 with Brevo, from the chosen mailbox, and keeps a copy in the inbox. It fetches the logo from `SITE_URL`
 (default https://top-supplies-99e3.onrender.com).
+
+## Product photos and the TOP Mail app
+
+- Product photos: migration `20261215050000_product_photos.sql` adds `products.image_path` and a public bucket
+  `product-images` (2 MB, JPG/PNG/WebP). Owner and sales upload from the product form; the admin shrinks the photo to
+  900 px first.
+- TOP Mail app: `mail.html` is the same inbox without the business sections, with a web app manifest and a service
+  worker (`sw.js`), so it can be installed on a phone (Android: Chrome menu, "Install app"; iPhone: Share, "Add to Home
+  Screen"). `mail.html` is generated from `admin.html`: run `python3 scripts/build-mail.py` after changing the inbox
+  markup.
