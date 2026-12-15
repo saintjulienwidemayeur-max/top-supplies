@@ -1,0 +1,356 @@
+// Shared logic for the inbox Edge Functions.
+// Pure functions only (no Supabase client, no network), so it can be unit tested with `deno test`.
+
+export type Addr = { name: string; email: string };
+export type Attachment = { name: string; type: string; size: number; token: string | null };
+
+export type InboundMail = {
+  brevoUuid: string | null;
+  messageId: string | null;
+  inReplyTo: string | null;
+  references: string[];
+  from: Addr;
+  replyTo: Addr | null;
+  to: Addr[];
+  subject: string;
+  bodyText: string;
+  bodyHtml: string | null;
+  spamScore: number | null;
+  attachments: Attachment[];
+  sentAt: string | null;
+};
+
+const MAX_BODY = 200_000;
+
+/** Removes NUL characters (Postgres rejects them) and caps the length. */
+export function clean(value: unknown, max = MAX_BODY): string {
+  if (typeof value !== "string") return "";
+  return value.replaceAll("\u0000", "").slice(0, max);
+}
+
+export function isEmail(value: string): boolean {
+  return value.length <= 254 && /^[^\s@<>"]+@[^\s@<>"]+\.[^\s@<>"]+$/.test(value);
+}
+
+type Obj = Record<string, unknown>;
+const isObj = (v: unknown): v is Obj => typeof v === "object" && v !== null && !Array.isArray(v);
+
+/** Case-insensitive lookup of the first present key. */
+function pick(o: Obj, ...names: string[]): unknown {
+  const keys = new Map(Object.keys(o).map((k) => [k.toLowerCase(), k]));
+  for (const n of names) {
+    const k = keys.get(n.toLowerCase());
+    if (k !== undefined && o[k] !== null && o[k] !== undefined && o[k] !== "") return o[k];
+  }
+  return undefined;
+}
+
+export function parseAddress(v: unknown): Addr | null {
+  let name = "";
+  let email = "";
+  if (isObj(v)) {
+    name = clean(pick(v, "Name", "DisplayName"), 200);
+    email = clean(pick(v, "Address", "Email"), 300);
+  } else if (typeof v === "string") {
+    const m = v.match(/^\s*"?([^"<]*?)"?\s*<([^>]+)>\s*$/);
+    if (m) {
+      name = m[1].trim();
+      email = m[2];
+    } else {
+      email = v;
+    }
+  }
+  email = email.trim().toLowerCase();
+  return isEmail(email) ? { name: name.trim(), email } : null;
+}
+
+function parseAddressList(v: unknown): Addr[] {
+  const list = Array.isArray(v) ? v : v === undefined ? [] : [v];
+  return list.map(parseAddress).filter((a): a is Addr => a !== null);
+}
+
+/** Message-IDs are compared without the angle brackets. */
+export function normId(v: unknown): string | null {
+  if (typeof v !== "string") return null;
+  const id = v.trim().replace(/^<|>$/g, "").trim();
+  return id ? id.slice(0, 500) : null;
+}
+
+function headerValue(headers: unknown, name: string): string | null {
+  if (!isObj(headers)) return null;
+  const v = pick(headers, name);
+  if (Array.isArray(v)) return typeof v[0] === "string" ? v[0] : null;
+  return typeof v === "string" ? v : null;
+}
+
+export function htmlToText(html: string): string {
+  return html
+    .replace(/<(script|style)[\s\S]*?<\/\1>/gi, "")
+    .replace(/<br\s*\/?>/gi, "\n")
+    .replace(/<\/(p|div|li|tr|h[1-6])>/gi, "\n")
+    .replace(/<[^>]+>/g, "")
+    .replace(/&nbsp;/g, " ")
+    .replace(/&lt;/g, "<")
+    .replace(/&gt;/g, ">")
+    .replace(/&quot;/g, '"')
+    .replace(/&#39;/g, "'")
+    .replace(/&amp;/g, "&")
+    .replace(/\n{3,}/g, "\n\n")
+    .trim();
+}
+
+/** "Re: Hello", "RE: FW: hello" and "hello" all give "hello". */
+export function normalizeSubject(subject: string): string {
+  let s = subject.trim();
+  for (;;) {
+    const next = s.replace(/^\s*(re|fw|fwd|tr|rv|aw|sv)\s*(\[\d+\])?\s*[:：]\s*/i, "");
+    if (next === s) break;
+    s = next;
+  }
+  return s.toLowerCase().replace(/\s+/g, " ").trim().slice(0, 300);
+}
+
+/**
+ * Reads the JSON Brevo posts for an inbound email: { items: [ {...}, ... ] }.
+ * Brevo does not guarantee the exact field names in every case, so lookups are case-insensitive
+ * and several spellings are accepted. Items without a valid sender are skipped.
+ */
+export function parseBrevoPayload(body: unknown): InboundMail[] {
+  let items: unknown[] = [];
+  if (Array.isArray(body)) items = body;
+  else if (isObj(body)) {
+    const inner = pick(body, "items");
+    items = Array.isArray(inner) ? inner : [body];
+  }
+
+  const out: InboundMail[] = [];
+  for (const raw of items) {
+    if (!isObj(raw)) continue;
+    const from = parseAddress(pick(raw, "From", "Sender"));
+    if (!from) continue;
+
+    const headers = pick(raw, "Headers");
+    const uuidRaw = pick(raw, "Uuid", "UUID", "Id");
+    const brevoUuid = Array.isArray(uuidRaw) ? String(uuidRaw[0] ?? "") : typeof uuidRaw === "string" ? uuidRaw : "";
+
+    const html = clean(pick(raw, "RawHtmlBody", "HtmlBody", "Html"));
+    let text = clean(pick(raw, "RawTextBody", "TextBody", "Text"));
+    if (!text) text = clean(pick(raw, "ExtractedMarkdownMessage"));
+    if (!text && html) text = clean(htmlToText(html));
+
+    const refsRaw = headerValue(headers, "References") ?? "";
+    const atts = pick(raw, "Attachments");
+    const spam = Number(pick(raw, "SpamScore"));
+    const sent = new Date(String(pick(raw, "SentAtDate", "Date") ?? ""));
+
+    out.push({
+      brevoUuid: brevoUuid || null,
+      messageId: normId(pick(raw, "MessageId", "MessageID", "Message-Id")) ?? normId(headerValue(headers, "Message-ID")),
+      inReplyTo: normId(pick(raw, "InReplyTo", "In-Reply-To")) ?? normId(headerValue(headers, "In-Reply-To")),
+      references: refsRaw.split(/\s+/).map(normId).filter((x): x is string => x !== null).slice(0, 20),
+      from,
+      replyTo: parseAddress(pick(raw, "ReplyTo", "Reply-To")),
+      to: parseAddressList(pick(raw, "To")),
+      subject: clean(pick(raw, "Subject"), 500),
+      bodyText: text,
+      bodyHtml: html || null,
+      spamScore: Number.isFinite(spam) ? spam : null,
+      attachments: (Array.isArray(atts) ? atts : []).filter(isObj).slice(0, 50).map((a) => ({
+        name: clean(pick(a, "Name", "Filename"), 300),
+        type: clean(pick(a, "ContentType"), 100),
+        size: Number(pick(a, "ContentLength", "Size")) || 0,
+        token: typeof pick(a, "DownloadToken") === "string" ? String(pick(a, "DownloadToken")) : null,
+      })),
+      sentAt: Number.isNaN(sent.getTime()) ? null : sent.toISOString(),
+    });
+  }
+  return out;
+}
+
+/** Constant-time comparison for the secret token in the webhook URL. */
+export function tokenMatches(given: string, expected: string): boolean {
+  if (!given || !expected) return false;
+  const enc = new TextEncoder();
+  const a = enc.encode(given);
+  const b = enc.encode(expected);
+  let diff = a.length ^ b.length;
+  for (let i = 0; i < Math.max(a.length, b.length); i++) diff |= (a[i] ?? 0) ^ (b[i] ?? 0);
+  return diff === 0;
+}
+
+// ---------------------------------------------------------------------------
+// Storing inbound mail
+
+export type EmailRow = {
+  direction: "in" | "out";
+  thread_key: string;
+  message_id: string | null;
+  in_reply_to: string | null;
+  brevo_uuid: string | null;
+  from_name: string;
+  from_email: string;
+  reply_to: string | null;
+  to_email: string;
+  subject: string;
+  subject_norm: string;
+  body_text: string;
+  body_html: string | null;
+  attachments: Attachment[];
+  spam_score: number | null;
+  is_read: boolean;
+  received_at: string;
+};
+
+/** The few database operations the inbox needs. The Edge Functions implement it with supabase-js. */
+export interface InboxDb {
+  threadByMessageIds(ids: string[]): Promise<string | null>;
+  threadBySubject(counterpart: string, subjectNorm: string, sinceIso: string): Promise<string | null>;
+  insert(row: EmailRow): Promise<"inserted" | "duplicate">;
+  unarchive(threadKey: string): Promise<void>;
+}
+
+const THREAD_WINDOW_DAYS = 60;
+
+export async function processInbound(
+  mails: InboundMail[],
+  db: InboxDb,
+  now: Date = new Date(),
+): Promise<{ inserted: number; duplicates: number }> {
+  let inserted = 0;
+  let duplicates = 0;
+  const since = new Date(now.getTime() - THREAD_WINDOW_DAYS * 86_400_000).toISOString();
+
+  for (const m of mails) {
+    const subjectNorm = normalizeSubject(m.subject);
+    const ids = [m.inReplyTo, ...m.references].filter((x): x is string => x !== null);
+
+    let threadKey = ids.length ? await db.threadByMessageIds(ids) : null;
+    // No usable Message-ID chain: same sender and same subject (without Re:) in the last 60 days.
+    if (!threadKey && subjectNorm) threadKey = await db.threadBySubject(m.from.email, subjectNorm, since);
+    const isNewThread = !threadKey;
+    threadKey = threadKey ?? crypto.randomUUID();
+
+    const result = await db.insert({
+      direction: "in",
+      thread_key: threadKey,
+      message_id: m.messageId,
+      in_reply_to: m.inReplyTo,
+      brevo_uuid: m.brevoUuid,
+      from_name: m.from.name,
+      from_email: m.from.email,
+      reply_to: m.replyTo && m.replyTo.email !== m.from.email ? m.replyTo.email : null,
+      to_email: m.to[0]?.email ?? "",
+      subject: m.subject,
+      subject_norm: subjectNorm,
+      body_text: m.bodyText,
+      body_html: m.bodyHtml,
+      attachments: m.attachments,
+      spam_score: m.spamScore,
+      is_read: false,
+      received_at: m.sentAt && new Date(m.sentAt) <= now ? m.sentAt : now.toISOString(),
+    });
+
+    if (result === "duplicate") {
+      duplicates++;
+      continue;
+    }
+    inserted++;
+    // A new message in an archived conversation brings it back to the inbox.
+    if (!isNewThread) await db.unarchive(threadKey);
+  }
+  return { inserted, duplicates };
+}
+
+// ---------------------------------------------------------------------------
+// Replying
+
+const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+export const MAX_REPLY_CHARS = 20_000;
+
+export function validateReplyInput(
+  body: unknown,
+): { ok: true; replyToId: string; text: string } | { ok: false; error: string } {
+  if (!isObj(body)) return { ok: false, error: "Invalid request" };
+  const id = body.reply_to_id;
+  const text = typeof body.text === "string" ? body.text.replaceAll("\u0000", "").trim() : "";
+  if (typeof id !== "string" || !UUID_RE.test(id)) return { ok: false, error: "Missing message to reply to" };
+  if (!text) return { ok: false, error: "The reply is empty" };
+  if (text.length > MAX_REPLY_CHARS) return { ok: false, error: `The reply is too long (max ${MAX_REPLY_CHARS} characters)` };
+  return { ok: true, replyToId: id, text };
+}
+
+export function replySubject(subject: string): string {
+  const s = subject.trim();
+  if (/^(re|aw|sv|rv)\s*:/i.test(s)) return s;
+  return `Re: ${s || "(no subject)"}`;
+}
+
+export function escapeHtml(s: string): string {
+  return s.replaceAll("&", "&amp;").replaceAll("<", "&lt;").replaceAll(">", "&gt;").replaceAll('"', "&quot;").replaceAll("'", "&#39;");
+}
+
+export function textToHtml(text: string): string {
+  return `<div style="white-space:pre-wrap;font-family:Arial,Helvetica,sans-serif;font-size:14px;line-height:1.5">${escapeHtml(text)}</div>`;
+}
+
+export type OriginalEmail = {
+  direction: "in" | "out";
+  from_name: string | null;
+  from_email: string;
+  reply_to: string | null;
+  to_email: string;
+  subject: string;
+  message_id: string | null;
+  thread_key: string;
+};
+
+export type SenderConfig = { senderName: string; senderEmail: string; replyToEmail: string };
+
+/** Body for Brevo's POST /v3/smtp/email, plus the recipient for our own records. */
+export function buildReply(orig: OriginalEmail, text: string, cfg: SenderConfig, extraRefs: string[] = []) {
+  const toEmail = orig.direction === "in" ? orig.reply_to || orig.from_email : orig.to_email;
+  const toName = orig.direction === "in" ? orig.from_name || "" : "";
+  const subject = replySubject(orig.subject);
+  const refs = [...extraRefs, ...(orig.message_id ? [orig.message_id] : [])];
+
+  const payload: Record<string, unknown> = {
+    sender: { name: cfg.senderName, email: cfg.senderEmail },
+    to: [toName ? { email: toEmail, name: toName } : { email: toEmail }],
+    replyTo: { email: cfg.replyToEmail, name: cfg.senderName },
+    subject,
+    textContent: text,
+    htmlContent: textToHtml(text),
+    tags: ["admin-reply"],
+  };
+  if (orig.message_id) {
+    payload.headers = {
+      "In-Reply-To": `<${orig.message_id}>`,
+      "References": refs.map((r) => `<${r}>`).join(" "),
+    };
+  }
+  return { payload, toEmail, subject };
+}
+
+// ---------------------------------------------------------------------------
+// Attachments
+
+/** A file name that is safe to offer for download. */
+export function safeFilename(name: unknown): string {
+  const base = typeof name === "string" ? name : "";
+  // deno-lint-ignore no-control-regex
+  const cleaned = base.replace(/[\\/:*?"<>|\u0000-\u001f]/g, "_").replace(/^\.+/, "").trim().slice(0, 120);
+  return cleaned || "attachment";
+}
+
+/** The stored attachment at `index`, if it has a download token. */
+export function pickAttachment(attachments: unknown, index: unknown): Attachment | null {
+  if (!Array.isArray(attachments) || typeof index !== "number" || !Number.isInteger(index)) return null;
+  const a = attachments[index];
+  if (!isObj(a) || typeof a.token !== "string" || !a.token) return null;
+  return {
+    name: safeFilename(a.name),
+    type: typeof a.type === "string" ? a.type : "application/octet-stream",
+    size: Number(a.size) || 0,
+    token: a.token,
+  };
+}
