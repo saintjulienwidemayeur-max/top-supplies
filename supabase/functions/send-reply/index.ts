@@ -19,6 +19,7 @@
 
 import { createClient } from "npm:@supabase/supabase-js@2";
 import {
+  applyExtras,
   buildNewMessage,
   buildReply,
   isEmail,
@@ -147,7 +148,7 @@ Deno.serve(async (req: Request) => {
     if (input.mailboxId && !box) return reply(400, { error: "That mailbox does not exist or is switched off" });
     const from = box ? senderFor(box, cfg) : cfg;
 
-    const sent = await sendViaBrevo(apiKey, buildNewMessage(input.to, input.subject, input.text, from));
+    const sent = await sendViaBrevo(apiKey, applyExtras(buildNewMessage(input.to, input.subject, input.text, from), input.extras));
     if (!sent.ok) return reply(sent.status, { error: sent.error });
 
     const threadKey = crypto.randomUUID();
@@ -161,6 +162,8 @@ Deno.serve(async (req: Request) => {
         from_name: from.senderName,
         from_email: from.senderEmail,
         to_email: input.to,
+        cc_list: input.extras.cc.join(", "),
+        attachments: input.extras.attachments.map((a) => ({ name: a.name, type: "", size: Math.floor(a.content.length * 3 / 4), token: null })),
         subject: input.subject,
         subject_norm: normalizeSubject(input.subject),
         body_text: input.text,
@@ -196,7 +199,7 @@ Deno.serve(async (req: Request) => {
   const { payload, toEmail, subject } = buildReply(orig as OriginalEmail, input.text, from);
   if (!isEmail(toEmail)) return reply(422, { error: "This message has no valid address to reply to" });
 
-  const sent = await sendViaBrevo(apiKey, payload);
+  const sent = await sendViaBrevo(apiKey, applyExtras(payload, input.extras));
   if (!sent.ok) return reply(sent.status, { error: sent.error });
 
   // Keep a copy. If this fails the mail was still sent, so do not return an error (a retry would send it twice).
@@ -211,6 +214,8 @@ Deno.serve(async (req: Request) => {
       from_name: from.senderName,
       from_email: from.senderEmail,
       to_email: toEmail,
+      cc_list: input.extras.cc.join(", "),
+      attachments: input.extras.attachments.map((a) => ({ name: a.name, type: "", size: Math.floor(a.content.length * 3 / 4), token: null })),
       subject,
       subject_norm: normalizeSubject(subject),
       body_text: input.text,

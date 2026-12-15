@@ -77,6 +77,11 @@ Deno.serve(async (req: Request) => {
       if (!name || name.length > 60) return reply(400, { error: "The name must be 1 to 60 characters" });
       patch.name = name;
     }
+    if (typeof body.signature === "string") {
+      const sig = body.signature.replaceAll("\u0000", "").trim();
+      if (sig.length > 1000) return reply(400, { error: "The signature is too long (1000 characters at most)" });
+      patch.signature = sig;
+    }
     if (typeof body.active === "boolean") patch.active = body.active;
     if (!Object.keys(patch).length) return reply(400, { error: "Nothing to change" });
     const { error } = await supabase.from("mailboxes").update(patch).eq("id", body.id);

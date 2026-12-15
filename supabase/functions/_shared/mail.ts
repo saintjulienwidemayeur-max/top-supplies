@@ -12,6 +12,7 @@ export type InboundMail = {
   from: Addr;
   replyTo: Addr | null;
   to: Addr[];
+  cc: Addr[];
   recipients: string[]; // every address it was sent to (To, Cc and forwarding headers), lower case
   subject: string;
   bodyText: string;
@@ -141,9 +142,10 @@ export function parseBrevoPayload(body: unknown): InboundMail[] {
 
     const refsRaw = headerValue(headers, "References") ?? "";
     const toList = parseAddressList(pick(raw, "To"));
+    const ccList = parseAddressList(pick(raw, "Cc"));
     const recipients = [
       ...toList.map((a) => a.email),
-      ...parseAddressList(pick(raw, "Cc")).map((a) => a.email),
+      ...ccList.map((a) => a.email),
       ...["Delivered-To", "X-Original-To", "X-Forwarded-To", "X-Envelope-To"]
         .map((h) => parseAddress(headerValue(headers, h))?.email)
         .filter((x): x is string => !!x),
@@ -160,6 +162,7 @@ export function parseBrevoPayload(body: unknown): InboundMail[] {
       from,
       replyTo: parseAddress(pick(raw, "ReplyTo", "Reply-To")),
       to: toList,
+      cc: ccList,
       recipients,
       subject: clean(pick(raw, "Subject"), 500),
       bodyText: text,
@@ -266,6 +269,7 @@ export type EmailRow = {
   is_read: boolean;
   received_at: string;
   mailbox_id: string | null;
+  cc_list: string;
 };
 
 /** The few database operations the inbox needs. The Edge Functions implement it with supabase-js. */
@@ -318,6 +322,7 @@ export async function processInbound(
       is_read: false,
       received_at: m.sentAt && new Date(m.sentAt) <= now ? m.sentAt : now.toISOString(),
       mailbox_id: matchMailbox(m.recipients, boxes),
+      cc_list: m.cc.map((a) => a.email).join(", "),
     });
 
     if (result === "duplicate") {
@@ -337,16 +342,64 @@ export async function processInbound(
 const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 export const MAX_REPLY_CHARS = 20_000;
 
+export type Extras = { cc: string[]; bcc: string[]; attachments: { name: string; content: string }[] };
+export const MAX_ATTACH_BYTES = 3_000_000;
+
+function addressList(v: unknown): string[] | null {
+  const parts = Array.isArray(v) ? v : typeof v === "string" ? v.split(/[,;\s]+/) : v === undefined || v === null ? [] : null;
+  if (parts === null) return null;
+  const out: string[] = [];
+  for (const p of parts) {
+    if (typeof p !== "string") return null;
+    const e = p.trim().toLowerCase();
+    if (!e) continue;
+    if (!isEmail(e)) return null;
+    if (!out.includes(e)) out.push(e);
+  }
+  return out.length > 10 ? null : out;
+}
+
+/** Cc, Bcc and attached files of an outgoing message (all optional). */
+export function validateExtras(body: Obj): { ok: true; extras: Extras } | { ok: false; error: string } {
+  const cc = addressList(body.cc);
+  const bcc = addressList(body.bcc);
+  if (cc === null) return { ok: false, error: "Check the Cc addresses (valid emails, 10 at most)" };
+  if (bcc === null) return { ok: false, error: "Check the Bcc addresses (valid emails, 10 at most)" };
+  const attachments: { name: string; content: string }[] = [];
+  const raw = body.attachments;
+  if (raw !== undefined && raw !== null) {
+    if (!Array.isArray(raw) || raw.length > 5) return { ok: false, error: "You can attach 5 files at most" };
+    let bytes = 0;
+    for (const a of raw) {
+      if (!isObj(a) || typeof a.content !== "string" || !/^[A-Za-z0-9+/]+={0,2}$/.test(a.content)) return { ok: false, error: "An attached file could not be read" };
+      bytes += Math.floor(a.content.length * 3 / 4);
+      attachments.push({ name: safeFilename(a.name), content: a.content });
+    }
+    if (bytes > MAX_ATTACH_BYTES) return { ok: false, error: "The attached files are too big (3 MB in total at most)" };
+  }
+  return { ok: true, extras: { cc: cc.filter((x) => !bcc.includes(x)), bcc, attachments } };
+}
+
+/** Adds Cc, Bcc and attachments to a Brevo message. */
+export function applyExtras(payload: Record<string, unknown>, e: Extras): Record<string, unknown> {
+  if (e.cc.length) payload.cc = e.cc.map((email) => ({ email }));
+  if (e.bcc.length) payload.bcc = e.bcc.map((email) => ({ email }));
+  if (e.attachments.length) payload.attachment = e.attachments;
+  return payload;
+}
+
 export function validateReplyInput(
   body: unknown,
-): { ok: true; replyToId: string; text: string } | { ok: false; error: string } {
+): { ok: true; replyToId: string; text: string; extras: Extras } | { ok: false; error: string } {
   if (!isObj(body)) return { ok: false, error: "Invalid request" };
   const id = body.reply_to_id;
   const text = typeof body.text === "string" ? body.text.replaceAll("\u0000", "").trim() : "";
   if (typeof id !== "string" || !UUID_RE.test(id)) return { ok: false, error: "Missing message to reply to" };
   if (!text) return { ok: false, error: "The reply is empty" };
   if (text.length > MAX_REPLY_CHARS) return { ok: false, error: `The reply is too long (max ${MAX_REPLY_CHARS} characters)` };
-  return { ok: true, replyToId: id, text };
+  const x = validateExtras(body);
+  if (!x.ok) return x;
+  return { ok: true, replyToId: id, text, extras: x.extras };
 }
 
 export function replySubject(subject: string): string {
@@ -406,7 +459,7 @@ export function buildReply(orig: OriginalEmail, text: string, cfg: SenderConfig,
 
 export function validateComposeInput(
   body: unknown,
-): { ok: true; to: string; subject: string; text: string; mailboxId: string | null } | { ok: false; error: string } {
+): { ok: true; to: string; subject: string; text: string; mailboxId: string | null; extras: Extras } | { ok: false; error: string } {
   if (!isObj(body)) return { ok: false, error: "Invalid request" };
   const to = typeof body.to === "string" ? body.to.trim().toLowerCase() : "";
   // Line breaks are removed so a subject can never smuggle in extra mail headers.
@@ -419,7 +472,9 @@ export function validateComposeInput(
   if (text.length > MAX_REPLY_CHARS) return { ok: false, error: `The message is too long (max ${MAX_REPLY_CHARS} characters)` };
   const mailboxId = body.mailbox_id === undefined || body.mailbox_id === null || body.mailbox_id === "" ? null : body.mailbox_id;
   if (mailboxId !== null && (typeof mailboxId !== "string" || !UUID_RE.test(mailboxId))) return { ok: false, error: "Unknown mailbox" };
-  return { ok: true, to, subject, text, mailboxId };
+  const x = validateExtras(body);
+  if (!x.ok) return x;
+  return { ok: true, to, subject, text, mailboxId, extras: x.extras };
 }
 
 /** Body for Brevo's POST /v3/smtp/email for a brand new message. */

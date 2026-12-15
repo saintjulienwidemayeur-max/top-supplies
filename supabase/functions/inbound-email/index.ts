@@ -67,7 +67,7 @@ const db: InboxDb = {
   },
 
   async unarchive(threadKey: string) {
-    const { error } = await supabase.from("emails").update({ archived: false }).eq("thread_key", threadKey).eq("archived", true);
+    const { error } = await supabase.from("emails").update({ archived: false, trashed: false }).eq("thread_key", threadKey).or("archived.eq.true,trashed.eq.true");
     if (error) throw error;
   },
 };

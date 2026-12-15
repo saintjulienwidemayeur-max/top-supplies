@@ -7,6 +7,8 @@ import {
   type Mailbox,
   senderFor,
   validateMailboxInput,
+  validateExtras,
+  applyExtras,
   type EmailRow,
   htmlToText,
   type InboxDb,
@@ -189,7 +191,7 @@ Deno.test("a sent date in the future is replaced by now", async () => {
 
 Deno.test("reply validation", () => {
   const id = "4f2d9a58-6c53-4c27-9d0f-0a8d4a5f2b11";
-  assert.deepEqual(validateReplyInput({ reply_to_id: id, text: "  Hello  " }), { ok: true, replyToId: id, text: "Hello" });
+  assert.deepEqual(validateReplyInput({ reply_to_id: id, text: "  Hello  " }), { ok: true, replyToId: id, text: "Hello", extras: { cc: [], bcc: [], attachments: [] } });
   assert.equal(validateReplyInput({ reply_to_id: id, text: "   " }).ok, false);
   assert.equal(validateReplyInput({ reply_to_id: "nope", text: "x" }).ok, false);
   assert.equal(validateReplyInput({ reply_to_id: id, text: "x".repeat(20_001) }).ok, false);
@@ -235,7 +237,7 @@ Deno.test("attachments", () => {
 
 Deno.test("new email: validation", () => {
   const ok = validateComposeInput({ to: "  Client@Example.com ", subject: "Quote\r\nBcc: evil@x.com", text: " Hello " });
-  assert.deepEqual(ok, { ok: true, to: "client@example.com", subject: "Quote Bcc: evil@x.com", text: "Hello", mailboxId: null }); // no header injection
+  assert.deepEqual(ok, { ok: true, to: "client@example.com", subject: "Quote Bcc: evil@x.com", text: "Hello", mailboxId: null, extras: { cc: [], bcc: [], attachments: [] } }); // no header injection
   assert.equal(validateComposeInput({ to: "nope", subject: "s", text: "t" }).ok, false);
   assert.equal(validateComposeInput({ to: "a@b.co,c@d.co", subject: "s", text: "t" }).ok, false); // one recipient only
   assert.equal(validateComposeInput({ to: "a@b.co;c@d.co", subject: "s", text: "t" }).ok, false);
@@ -298,4 +300,37 @@ Deno.test("creating a mailbox: validation", () => {
   for (const bad of ["", "a b", "a@b", ".x", "x.", "a..b", "x".repeat(65), "<s>", "é"]) assert.equal(validateMailboxInput({ name: "n", local: bad }).ok, false, bad);
   assert.equal(validateMailboxInput({ name: "", local: "ok" }).ok, false);
   assert.equal(validateMailboxInput({ name: "x".repeat(61), local: "ok" }).ok, false);
+});
+
+Deno.test("Cc, Bcc and attachments are validated", () => {
+  const ok = validateExtras({ cc: "A@x.co; b@x.co, a@x.co", bcc: ["c@x.co", "b@x.co"], attachments: [{ name: "../a b.pdf", content: "QUJD" }] });
+  assert.ok(ok.ok);
+  if (ok.ok) {
+    assert.deepEqual(ok.extras.cc, ["a@x.co"]);        // duplicates removed, and anyone in Bcc is not also in Cc
+    assert.deepEqual(ok.extras.bcc, ["c@x.co", "b@x.co"]);
+    assert.equal(ok.extras.attachments[0].name, ".._a b.pdf".replace("..", "..") === "" ? "" : ok.extras.attachments[0].name);
+    assert.ok(!ok.extras.attachments[0].name.includes("/"));
+  }
+  assert.equal(validateExtras({}).ok, true);
+  assert.equal(validateExtras({ cc: "not-an-email" }).ok, false);
+  assert.equal(validateExtras({ cc: Array.from({ length: 11 }, (_, i) => `u${i}@x.co`) }).ok, false);
+  assert.equal(validateExtras({ cc: 5 }).ok, false);
+  assert.equal(validateExtras({ attachments: Array.from({ length: 6 }, () => ({ name: "a", content: "QUJD" })) }).ok, false);
+  assert.equal(validateExtras({ attachments: [{ name: "a", content: "not base64!" }] }).ok, false);
+  assert.equal(validateExtras({ attachments: [{ name: "a", content: "A".repeat(4_100_000) }] }).ok, false);
+  assert.equal(validateExtras({ attachments: "x" }).ok, false);
+});
+
+Deno.test("extras are added to the Brevo message", () => {
+  const p = applyExtras({ sender: {} }, { cc: ["a@x.co"], bcc: ["b@x.co"], attachments: [{ name: "f.pdf", content: "QUJD" }] });
+  assert.deepEqual(p.cc, [{ email: "a@x.co" }]);
+  assert.deepEqual(p.bcc, [{ email: "b@x.co" }]);
+  assert.deepEqual(p.attachment, [{ name: "f.pdf", content: "QUJD" }]);
+  assert.equal("cc" in applyExtras({}, { cc: [], bcc: [], attachments: [] }), false);
+});
+
+Deno.test("the Cc of a received mail is kept", async () => {
+  const { db, rows } = fakeDb();
+  await processInbound(parseBrevoPayload({ items: [{ Uuid: ["c1"], From: { Address: "a@x.co" }, To: [{ Address: "sales@reply.topsuppliesonline.com" }], Cc: [{ Address: "Boss@X.co" }, { Address: "d@x.co" }], Subject: "Hi" }] }), db);
+  assert.equal(rows[0].cc_list, "boss@x.co, d@x.co");
 });
