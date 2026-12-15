@@ -6,8 +6,8 @@
   var cfg = window.ADMIN_CONFIG || {};
   var $ = function (id) { return document.getElementById(id); };
   var VIEWS = ['setup', 'login', 'denied', 'app'];
-  var SECTIONS = ['inbox', 'customers', 'products'];
-  var SECTION_TITLE = { inbox: 'Inbox', customers: 'Customers', products: 'Products' };
+  var SECTIONS = ['inbox', 'customers', 'products', 'proformas'];
+  var SECTION_TITLE = { inbox: 'Inbox', customers: 'Customers', products: 'Products', proformas: 'Proformas' };
 
   var LIST_COLS = 'id,direction,thread_key,from_name,from_email,reply_to,to_email,subject,snippet,received_at,is_read,archived,attachments,mailbox_id';
   var MSG_COLS = 'id,direction,from_name,from_email,reply_to,to_email,subject,body_text,has_html,attachments,received_at';
@@ -50,7 +50,7 @@
     $('sign-out').hidden = name !== 'app';
     $('user-email').hidden = name !== 'app';
     $('adm-nav').hidden = name !== 'app';
-    if (name === 'app') setSection(section); else { $('view-customers').hidden = true; $('view-products').hidden = true; }
+    if (name === 'app') setSection(section); else { $('view-customers').hidden = true; $('view-products').hidden = true; $('view-proformas').hidden = true; }
   }
 
   // Inbox, Customers, Products: one visible at a time.
@@ -59,6 +59,7 @@
     $('view-app').hidden = section !== 'inbox';
     $('view-customers').hidden = section !== 'customers';
     $('view-products').hidden = section !== 'products';
+    $('view-proformas').hidden = section !== 'proformas';
     document.querySelectorAll('#adm-nav [data-section]').forEach(function (b) {
       var on = b.getAttribute('data-section') === section;
       b.classList.toggle('is-on', on);

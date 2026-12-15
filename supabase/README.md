@@ -154,3 +154,11 @@ adds, changes, resets the password of and removes team members. The first admin 
 Migration `20261215020000_customers_products.sql` adds `public.customers` and `public.products` (USD and HTG prices, both
 optional). Every admin can read; owner and sales can add, edit and delete; accounting is read only. The rules live in the
 database (row level security), the admin only hides the buttons.
+
+## Proformas
+
+Migration `20261215030000_proformas.sql` adds `company_settings` (one row, edited by the owner in Proformas > Company
+details), `proformas`, `proforma_items` and the functions `save_proforma`, `set_proforma_status`, `delete_proforma`.
+Everyone in the admin can read; owner and sales write through the functions only (numbers `PF-YYYY-0001`, checks and
+the lines are saved in one step). An accepted proforma is locked; only drafts can be deleted. Print / PDF uses the
+browser's print dialog (choose "Save as PDF").

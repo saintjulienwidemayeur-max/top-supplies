@@ -170,3 +170,70 @@ body.adm{background:var(--concrete);min-height:100vh;display:flex;flex-direction
   .adm-actions::before{content:none !important}
   .adm-dialog-grid{grid-template-columns:1fr}
 }
+
+/* Proformas */
+.adm-st-draft{background:#E4E4E0;color:var(--graphite)}
+.adm-st-sent{background:#DCE8F7;color:#1F4E8C}
+.adm-st-accepted{background:#DDF1E0;color:#1E6B2C}
+.adm-st-declined{background:#F8DADC;color:var(--red-dark)}
+.adm-pf-form{display:flex;flex-direction:column;gap:22px;background:#fff;border:1px solid var(--line);padding:24px}
+.adm-pf-form section{display:flex;flex-direction:column;gap:12px}
+.adm-pf-form h3{font-size:15px;letter-spacing:.1em;color:var(--steel);margin:0}
+.adm-pf-head{display:flex;align-items:center;gap:14px;flex-wrap:wrap}
+.adm-pf-head h2{font-size:30px;margin-right:auto}
+.adm-pf-actions{display:flex;align-items:center;gap:8px;flex-wrap:wrap}
+.adm-pf-actions select{padding:8px 10px;border:1px solid var(--line);background:#fff;font:inherit;font-size:14px}
+.adm-back-inline{flex-basis:100%;text-align:left}
+.adm-grid3{grid-template-columns:repeat(3,1fr)}
+.adm-lines{display:flex;flex-direction:column;gap:8px}
+.adm-line{display:grid;grid-template-columns:minmax(150px,1.2fr) minmax(180px,2fr) 70px 80px 110px 110px auto;gap:8px;align-items:center}
+.adm-line label{display:block;min-width:0}
+.adm-line input,.adm-line select{width:100%;min-width:0;padding:9px 10px;border:1px solid #CFD0CC;border-radius:var(--radius);font:inherit;font-size:15px;background:#fff}
+.adm-line input:disabled,.adm-line select:disabled,.adm-pf-form :disabled{background:#F4F4F2;color:var(--graphite)}
+.adm-line-head{font-size:12px;letter-spacing:.08em;text-transform:uppercase;color:var(--steel);font-weight:700}
+.adm-line-amount{font-weight:700;text-align:right;display:block}
+.adm-pf-sum{align-items:flex-end}
+.adm-pf-sum .adm-dialog-grid{width:100%}
+.adm-totals{display:grid;grid-template-columns:auto auto;gap:6px 28px;margin:0;min-width:260px}
+.adm-totals dt{color:var(--steel)}
+.adm-totals dd{margin:0;text-align:right;font-weight:600}
+.adm-totals .is-total{font-size:20px;font-weight:800;color:var(--carbon)}
+.adm-pf-form .field input,.adm-pf-form .field select,.adm-pf-form .field textarea{padding:10px 12px;font-size:15px}
+.adm-pf-addrow{display:flex}
+@media (max-width:860px){
+  .adm-grid3{grid-template-columns:1fr}
+  .adm-line-head{display:none}
+  .adm-line{grid-template-columns:1fr 1fr;padding:12px;border:1px solid var(--line)}
+  .adm-line>label:nth-child(1),.adm-line>label:nth-child(2){grid-column:1/-1}
+  .adm-line [data-label]::before{content:attr(data-label);display:block;font-size:11px;letter-spacing:.06em;text-transform:uppercase;color:var(--steel);margin-bottom:3px}
+  .adm-line>span[data-label]{display:block}
+  .adm-pf-form{padding:14px}
+  .adm-pf-sum{align-items:stretch}
+  .adm-totals{min-width:0}
+}
+
+/* Printed proforma */
+#print-doc{display:none}
+@media print{
+  @page{margin:16mm}
+  body.adm{background:#fff;display:block}
+  body.adm>*:not(#print-doc){display:none !important}
+  #print-doc{display:block !important;color:#000;font-size:12px;line-height:1.45}
+  .pd-top{display:flex;justify-content:space-between;gap:24px;border-bottom:2px solid #E3141F;padding-bottom:14px;margin-bottom:18px}
+  .pd-logo{height:54px;width:auto;margin-bottom:8px}
+  .pd-co{margin:0}
+  .pd-meta{text-align:right}
+  .pd-meta h1{font-size:30px;letter-spacing:.14em;margin:0 0 6px}
+  .pd-meta p{margin:0}
+  .pd-label{font-size:10px;letter-spacing:.12em;text-transform:uppercase;color:#555;margin:0 0 3px}
+  .pd-bill{margin-bottom:18px}.pd-bill p{margin:0}
+  .pd-lines,.pd-sum{width:100%;border-collapse:collapse}
+  .pd-lines th{background:#0E1116;color:#fff;text-align:left;padding:7px 8px;font-size:11px}
+  .pd-lines td{padding:7px 8px;border-bottom:1px solid #ddd;vertical-align:top}
+  .pd-lines .r,.pd-sum td:last-child{text-align:right;white-space:nowrap}
+  .pd-lines tr{break-inside:avoid}
+  .pd-sum{width:55%;margin:14px 0 0 auto}
+  .pd-sum td{padding:4px 8px}
+  .pd-grand td{font-size:15px;font-weight:700;border-top:2px solid #0E1116;padding-top:8px}
+  .pd-text{margin-top:16px;break-inside:avoid}.pd-text p:last-child{margin:0;white-space:pre-wrap}
+}
