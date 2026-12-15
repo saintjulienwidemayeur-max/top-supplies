@@ -185,3 +185,12 @@ with Brevo, from the chosen mailbox, and keeps a copy in the inbox. It fetches t
   worker (`sw.js`), so it can be installed on a phone (Android: Chrome menu, "Install app"; iPhone: Share, "Add to Home
   Screen"). `mail.html` is generated from `admin.html`: run `python3 scripts/build-mail.py` after changing the inbox
   markup.
+
+## Mail like a real mailbox
+
+Migration `20261215060000_mail_folders.sql` adds `emails.starred`, `emails.trashed`, `emails.cc_list`,
+`mailboxes.signature` and the `email_drafts` table (each person sees only their own drafts). Folders: Inbox (conversations
+that received mail), Starred, Sent, Drafts, Archive, Trash (Delete forever works only from Trash). A new message in an
+archived or trashed conversation brings it back to the Inbox. Mailbox signatures are edited in Mailboxes; replies add the
+signature and the quoted message unless you untick the box. Cc, Bcc and attachments (5 files, 3 MB in total) are sent by
+`send-reply`. Attachments of sent mail are not kept and are not forwarded.

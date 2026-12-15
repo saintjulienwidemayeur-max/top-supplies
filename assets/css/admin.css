@@ -278,3 +278,44 @@ body.adm{background:var(--concrete);min-height:100vh;display:flex;flex-direction
   .adm-app{height:calc(100dvh - 56px - env(safe-area-inset-top))}
   body.adm{padding-bottom:env(safe-area-inset-bottom)}
 }
+
+/* Folders, stars and the reader toolbar */
+.adm-tabs{overflow-x:auto;scrollbar-width:none;gap:0}
+.adm-tabs::-webkit-scrollbar{display:none}
+.adm-tabs button{flex:none;padding:9px 10px;font-size:12px;letter-spacing:.06em;white-space:nowrap}
+.thr-item{position:relative}
+.thr-star{position:absolute;right:10px;bottom:10px;width:30px;height:30px;border:0;background:none;font-size:20px;line-height:1;color:var(--muted);cursor:pointer}
+.thr-star:hover{color:#E0A100}
+.thr-star.is-on{color:#E0A100}
+.thr-item .thr{padding-right:44px}
+.thr.is-draft .thr-who{color:var(--red-dark)}
+.adm-read-actions{display:flex;flex-wrap:wrap;gap:8px;align-items:center}
+.adm-icon.is-on{color:#E0A100;border-color:#E0A100}
+.adm-cc{display:grid;grid-template-columns:1fr 1fr;gap:12px}
+.adm-cc .field input,.adm-cc-toggle{font-size:15px}
+.adm-cc-toggle{margin:-6px 0 0}
+.adm-chips{list-style:none;margin:0;padding:0;display:flex;flex-wrap:wrap;gap:6px}
+.adm-chips:empty{display:none}
+.adm-chip{display:flex;align-items:center;gap:6px;padding:4px 6px 4px 12px;border:1px solid #CFD0CC;border-radius:99px;font-size:13px;background:#fff}
+.adm-chip-x{border:0;background:none;font-size:18px;line-height:1;cursor:pointer;color:var(--steel);padding:0 6px}
+.adm-chip-x:hover{color:var(--red)}
+.adm-attach-row{display:flex;align-items:center;gap:12px;flex-wrap:wrap}
+.adm-attach-row:has(.adm-chips:empty):not(:has(.adm-filebtn)){display:none}
+.adm-reply-tools{display:flex;flex-wrap:wrap;align-items:center;gap:6px 16px}
+.adm-filebtn{cursor:pointer}
+.att-sent{cursor:default}
+.att-sent::before{content:"\2197  "}
+.adm-sig{flex:1 1 100%;display:flex;flex-direction:column;gap:8px}
+.adm-sig textarea{width:100%;font:inherit;font-size:14px;padding:10px;border:1px solid #CFD0CC;border-radius:var(--radius);resize:vertical}
+.adm-sig-foot{display:flex;justify-content:flex-end;align-items:center;gap:12px}
+@media (max-width:860px){
+  .adm-cc{grid-template-columns:1fr}
+  .adm-read-head{flex-wrap:wrap}
+  .adm-read-actions{flex:1 1 100%}
+  .adm-read-actions .btn{padding:8px 10px;font-size:12px}
+}
+@media (max-width:860px){
+  .adm-read-head .adm-back{order:-1;flex:1 1 100%;text-align:left}
+  .adm-read-head h2{order:1}
+  .adm-read-actions{order:2}
+}

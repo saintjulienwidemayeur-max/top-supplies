@@ -9,8 +9,8 @@
   var SECTIONS = ['inbox', 'customers', 'products', 'proformas', 'invoices'];
   var SECTION_TITLE = { inbox: 'Inbox', customers: 'Customers', products: 'Products', proformas: 'Proformas', invoices: 'Invoices' };
 
-  var LIST_COLS = 'id,direction,thread_key,from_name,from_email,reply_to,to_email,subject,snippet,received_at,is_read,archived,attachments,mailbox_id';
-  var MSG_COLS = 'id,direction,from_name,from_email,reply_to,to_email,subject,body_text,has_html,attachments,received_at';
+  var LIST_COLS = 'id,direction,thread_key,from_name,from_email,reply_to,to_email,subject,snippet,received_at,is_read,archived,starred,trashed,attachments,mailbox_id';
+  var MSG_COLS = 'id,direction,from_name,from_email,reply_to,to_email,cc_list,subject,body_text,has_html,attachments,received_at,mailbox_id';
   var POLL_MS = 30000;
 
   var sb = null;
@@ -24,7 +24,7 @@
     signOut: function () { return signOut(); },
     go: function (name, id) { setSection(name); var s = this.sections[name]; if (s && s.openById && id) return s.openById(id); }
   };
-  var state = { role: '', mailbox: 'all', boxes: [], tab: 'inbox', onlyUnread: false, q: '', threads: [], activeKey: null, messages: [], drafts: {}, timer: null, signedIn: false };
+  var state = { dbDrafts: [], composeDraftId: null, replyDraftIds: {}, role: '', mailbox: 'all', boxes: [], tab: 'inbox', onlyUnread: false, q: '', threads: [], activeKey: null, messages: [], drafts: {}, timer: null, signedIn: false };
 
   // ---------- small helpers ----------
   function h(tag, attrs) {
@@ -128,6 +128,11 @@
         unread: t.rows.filter(function (r) { return r.direction === 'in' && !r.is_read; }).length,
         count: t.rows.length,
         archived: !!latest.archived,
+        trashed: !!latest.trashed,
+        starred: t.rows.some(function (r) { return r.starred; }),
+        hasIn: t.rows.some(function (r) { return r.direction === 'in'; }),
+        hasOut: t.rows.some(function (r) { return r.direction === 'out'; }),
+        rows: t.rows,
         mailbox: (t.rows.find(function (r) { return r.mailbox_id; }) || {}).mailbox_id || null,
         attachments: t.rows.some(function (r) { return (r.attachments || []).length > 0; }),
         search: [subject, who, whoEmail, latest.snippet].join(' ').toLowerCase()
@@ -135,15 +140,28 @@
     });
   }
 
+  function inFolder(t, folder) {
+    if (folder === 'trash') return t.trashed;
+    if (t.trashed) return false;
+    if (folder === 'archive') return t.archived;
+    if (folder === 'starred') return t.starred;
+    if (folder === 'sent') return t.hasOut;
+    if (folder === 'drafts') return false;
+    return !t.archived && t.hasIn;          // inbox
+  }
+
   function visibleThreads() {
     var q = state.q.trim().toLowerCase();
     return state.threads.filter(function (t) {
-      if ((state.tab === 'archived') !== t.archived) return false;
+      if (!inFolder(t, state.tab)) return false;
       if (state.mailbox !== 'all' && t.mailbox !== state.mailbox) return false;
       if (state.onlyUnread && t.unread === 0) return false;
       return !q || t.search.indexOf(q) !== -1;
     });
   }
+
+  var EMPTY = { inbox: 'No emails yet.', starred: 'No starred conversations. Click the star on a conversation to find it here.', sent: 'Nothing sent yet.', archive: 'Nothing archived.', trash: 'Trash is empty.' };
+  function updateCounts() { /* the Inbox counter is set in renderList; hook kept for the folder tabs */ }
 
   function boxName(id) {
     var b = state.boxes.find(function (x) { return x.id === id; });
@@ -176,12 +194,13 @@
           h('span', { class: 'box-addr', text: b.address }),
           h('span', { class: 'box-addr', text: 'Receives at ' + b.inbound_local + '@reply.topsuppliesonline.com' })),
         h('button', { type: 'button', class: 'btn btn-dark btn-sm', text: b.active ? 'Switch off' : 'Switch on',
-          onclick: function () { toggleBox(b); } }));
+          onclick: function () { toggleBox(b); } }),
+        signatureEditor(b));
     }));
   }
 
   async function loadBoxes() {
-    var res = await sb.from('mailboxes').select('id,name,address,inbound_local,active').order('created_at', { ascending: true });
+    var res = await sb.from('mailboxes').select('id,name,address,inbound_local,active,signature').order('created_at', { ascending: true });
     if (res.error) return;
     state.boxes = res.data || [];
     renderBoxControls();
@@ -226,6 +245,22 @@
     $('mailbox-help').textContent = 'Customers can write to ' + res.data.inbound_address + ' and it lands here. To also receive mail sent to ' +
       res.data.mailbox.address + ', forward that address to ' + res.data.inbound_address + ' in your domain email settings.';
     await loadBoxes();
+  }
+
+  function signatureEditor(b) {
+    var ta = h('textarea', { rows: '3', maxlength: '1000', 'aria-label': 'Signature of ' + b.name, placeholder: 'Signature added to emails sent from ' + b.address });
+    ta.value = b.signature || '';
+    var btn = h('button', { type: 'button', class: 'btn btn-dark btn-sm', text: 'Save signature' });
+    var note = h('span', { class: 'adm-muted', role: 'status' });
+    btn.addEventListener('click', async function () {
+      btn.disabled = true;
+      var res = await sb.functions.invoke('manage-mailbox', { body: { action: 'update', id: b.id, signature: ta.value } });
+      btn.disabled = false;
+      if (res.error) { note.textContent = await errorText(res.error); return; }
+      b.signature = ta.value.trim();
+      note.textContent = 'Saved.';
+    });
+    return h('div', { class: 'adm-sig' }, ta, h('div', { class: 'adm-sig-foot' }, note, btn));
   }
 
   async function toggleBox(b) {
@@ -302,13 +337,38 @@
     await loadTeam();
   }
 
+  function visibleDrafts() {
+    var q = state.q.trim().toLowerCase();
+    return state.dbDrafts.filter(function (d) {
+      if (state.mailbox !== 'all' && d.mailbox_id !== state.mailbox) return false;
+      return !q || [d.to_email, d.subject, d.body].join(' ').toLowerCase().indexOf(q) !== -1;
+    });
+  }
+
+  function renderDraftList() {
+    var list = $('threads');
+    var items = visibleDrafts();
+    list.replaceChildren.apply(list, items.map(function (d) {
+      return h('li', null, h('button', { type: 'button', class: 'thr is-draft', 'data-draft': d.id, onclick: function () { openDraft(d); } },
+        h('span', { class: 'thr-top' }, h('b', { class: 'thr-who', text: 'Draft' + (d.to_email ? ' to ' + d.to_email : '') }),
+          h('time', { datetime: d.updated_at, text: fmtShort(d.updated_at) })),
+        h('span', { class: 'thr-subject', text: d.subject || '(no subject)' }),
+        h('span', { class: 'thr-snippet', text: (d.body || '').replace(/\s+/g, ' ').slice(0, 140) })));
+    }));
+    var empty = $('list-empty');
+    empty.hidden = items.length > 0;
+    empty.textContent = state.q ? 'No draft matches.' : 'No drafts.';
+  }
+
   function renderList() {
     var list = $('threads');
+    $('count-drafts').textContent = state.dbDrafts.length ? '(' + state.dbDrafts.length + ')' : '';
+    if (state.tab === 'drafts') { renderDraftList(); updateCounts(); return; }
     var items = visibleThreads();
     list.replaceChildren.apply(list, items.map(function (t) {
       var latest = t.latest;
       var snippet = (latest.direction === 'out' ? 'You: ' : '') + (latest.snippet || '');
-      return h('li', null,
+      return h('li', { class: 'thr-item' },
         h('button', {
           type: 'button',
           class: 'thr' + (t.unread ? ' is-unread' : '') + (t.key === state.activeKey ? ' is-active' : ''),
@@ -324,16 +384,19 @@
             t.unread ? h('span', { class: 'badge badge-new', text: t.unread + ' new' }) : null,
             t.count > 1 ? h('span', { class: 'badge', text: t.count + ' messages' }) : null,
             t.attachments ? h('span', { class: 'badge', text: 'attachment' }) : null,
-            state.mailbox === 'all' && boxName(t.mailbox) ? h('span', { class: 'thr-box', text: boxName(t.mailbox) }) : null)));
+            state.mailbox === 'all' && boxName(t.mailbox) ? h('span', { class: 'thr-box', text: boxName(t.mailbox) }) : null)),
+        h('button', { type: 'button', class: 'thr-star' + (t.starred ? ' is-on' : ''), 'aria-label': t.starred ? 'Remove star' : 'Star', 'aria-pressed': t.starred ? 'true' : 'false',
+          text: t.starred ? '\u2605' : '\u2606', onclick: function (ev) { ev.stopPropagation(); toggleStar(t); } }));
     }));
 
     var empty = $('list-empty');
     empty.hidden = items.length > 0;
     if (!items.length) {
-      empty.textContent = state.q || state.onlyUnread ? 'No conversation matches.' : state.tab === 'archived' ? 'Nothing archived.' : 'No emails yet.';
+      empty.textContent = state.q || state.onlyUnread ? 'No conversation matches.' : EMPTY[state.tab] || 'No emails yet.';
     }
+    updateCounts();
 
-    var unreadThreads = state.threads.filter(function (t) { return !t.archived && t.unread > 0; }).length;
+    var unreadThreads = state.threads.filter(function (t) { return inFolder(t, 'inbox') && t.unread > 0; }).length;
     $('count-inbox').textContent = unreadThreads ? '(' + unreadThreads + ')' : '';
     document.title = (unreadThreads ? '(' + unreadThreads + ') ' : '') + (MAIL_MODE ? 'Mail' : 'Inbox') + ' | TOP Supplies & Infrastructures';
     try {
@@ -378,6 +441,7 @@
     var before = state.threads.find(function (t) { return t.key === state.activeKey; });
     var unreadBefore = state.threads.reduce(function (n, t) { return n + t.unread; }, 0);
     state.threads = buildThreads(res.data || []);
+    await loadDrafts();
     notifyNew(silent, unreadBefore);
     renderList();
     var after = state.threads.find(function (t) { return t.key === state.activeKey; });
@@ -429,11 +493,11 @@
   function messageEl(m) {
     var out = m.direction === 'out';
     var frameHost = h('div', { class: 'msg-frame-host' });
-    var atts = (m.attachments || []).map(function (a, i) { return attachmentButton(m, i, a); });
+    var atts = (m.attachments || []).map(function (a, i) { return a.token ? attachmentButton(m, i, a) : h('span', { class: 'att att-sent', text: (a.name || 'attachment') + (a.size ? ' (' + fmtSize(a.size) + ')' : '') }); });
     return h('article', { class: 'msg ' + (out ? 'msg-out' : 'msg-in') },
       h('header', { class: 'msg-head' },
         h('b', { text: out ? 'You' : (m.from_name || m.from_email) }),
-        h('span', { class: 'adm-muted', text: out ? ' to ' + m.to_email : ' <' + m.from_email + '>' }),
+        h('span', { class: 'adm-muted', text: (out ? ' to ' + m.to_email : ' <' + m.from_email + '>') + (m.cc_list ? '  cc ' + m.cc_list : '') }),
         h('time', { datetime: m.received_at, text: fmtLong(m.received_at) })),
       h('div', { class: 'msg-body', text: m.body_text || '(empty message)' }),
       atts.length ? h('div', { class: 'msg-atts' }, h('span', { class: 'adm-muted', text: 'Attachments: ' }), atts) : null,
@@ -449,6 +513,13 @@
     box.replaceChildren.apply(box, msgs.map(messageEl));
     var t = state.threads.find(function (x) { return x.key === state.activeKey; });
     $('archive').textContent = t && t.archived ? 'Move to inbox' : 'Archive';
+    $('archive').hidden = !!(t && t.trashed);
+    $('trash').textContent = t && t.trashed ? 'Restore' : 'Delete';
+    $('purge').hidden = !(t && t.trashed);
+    $('star').textContent = t && t.starred ? '\u2605' : '\u2606';
+    $('star').setAttribute('aria-pressed', t && t.starred ? 'true' : 'false');
+    $('star').classList.toggle('is-on', !!(t && t.starred));
+    $('unread').hidden = !(t && t.hasIn);
     var target = replyTarget();
     var to = target ? (target.direction === 'in' ? (target.reply_to || target.from_email) : target.to_email) : '';
     $('reply-to').textContent = to ? 'To: ' + to : '';
@@ -475,10 +546,13 @@
   }
 
   async function openThread(key) {
+    if (!$('compose-form').hidden) { clearTimeout(draftTimer); saveDraftNow('compose'); }
     if (state.activeKey) state.drafts[state.activeKey] = $('reply-text').value;
     state.activeKey = key;
     state.messages = [];
     setStatus('');
+    $('reply-cc').value = ''; $('reply-bcc').value = ''; $('reply-cc-row').hidden = true;
+    if (replyFiles) replyFiles.clear();
     $('read-empty').hidden = true;
     $('compose-form').hidden = true;
     $('mailbox-panel').hidden = true;
@@ -497,6 +571,7 @@
   }
 
   function closeThread() {
+    if (!$('compose-form').hidden) { clearTimeout(draftTimer); saveDraftNow('compose'); }   // closing the form keeps what was typed as a draft
     if (state.activeKey) state.drafts[state.activeKey] = $('reply-text').value;
     state.activeKey = null;
     state.messages = [];
@@ -509,23 +584,156 @@
     renderList();
   }
 
+  function threadOf(key) { return state.threads.find(function (x) { return x.key === key; }); }
+
+  function quoteBlock(msg) {
+    if (!msg) return '';
+    var who = msg.direction === 'out' ? 'you' : (msg.from_name ? msg.from_name + ' <' + msg.from_email + '>' : msg.from_email);
+    var body = String(msg.body_text || '').slice(0, 3000).split('\n').map(function (l) { return '> ' + l; }).join('\n');
+    return '\n\nOn ' + fmtLong(msg.received_at) + ', ' + who + ' wrote:\n' + body;
+  }
+
+  function sigBlock(mailboxId) {
+    var b = state.boxes.find(function (x) { return x.id === mailboxId; });
+    return b && b.signature ? '\n\n-- \n' + b.signature : '';
+  }
+
   async function sendReply(ev) {
     ev.preventDefault();
     var text = $('reply-text').value.trim();
     var target = replyTarget();
     if (!target) return;
     if (!text) return setStatus('Write a reply first.', true);
+    var t = threadOf(state.activeKey);
+    if ($('reply-quote').checked) {
+      var extra = sigBlock(t && t.mailbox) + quoteBlock(target);
+      text = (text + extra).slice(0, 19990);
+    }
     var button = $('reply-send');
     button.disabled = true;
     setStatus('Sending...');
-    var res = await sb.functions.invoke('send-reply', { body: { reply_to_id: target.id, text: text } });
+    var files;
+    try { files = await replyFiles.read(); } catch (e) { button.disabled = false; return setStatus(e.message, true); }
+    var res = await sb.functions.invoke('send-reply', { body: { reply_to_id: target.id, text: text, cc: $('reply-cc').value.trim() || undefined, bcc: $('reply-bcc').value.trim() || undefined, attachments: files.length ? files : undefined } });
     button.disabled = false;
     if (res.error) return setStatus(await errorText(res.error), true);
+    clearTimeout(draftTimer);
+    await deleteDraftFor(state.activeKey);
     delete state.drafts[state.activeKey];
     $('reply-text').value = '';
+    $('reply-cc').value = ''; $('reply-bcc').value = ''; $('reply-cc-row').hidden = true;
+    replyFiles.clear();
     setStatus((res.data && res.data.warning) || 'Sent.');
     await loadThread(state.activeKey);
     await loadList(true);
+  }
+
+  // ---------- attachments (shared by the reply box and the new-email form) ----------
+  var MAX_FILES = 5, MAX_BYTES = 3000000;
+  function fmtBytes(n) { return n < 1024 ? n + ' B' : n < 1048576 ? Math.round(n / 1024) + ' KB' : (n / 1048576).toFixed(1) + ' MB'; }
+
+  function makePicker(inputId, chipsId, onError) {
+    var files = [];
+    var input = $(inputId), chips = $(chipsId);
+    function draw() {
+      chips.replaceChildren.apply(chips, files.map(function (f, i) {
+        return h('li', { class: 'adm-chip' }, h('span', { text: f.name + ' (' + fmtBytes(f.size) + ')' }),
+          h('button', { type: 'button', class: 'adm-chip-x', 'aria-label': 'Remove ' + f.name, text: '\u00d7', onclick: function () { files.splice(i, 1); draw(); } }));
+      }));
+    }
+    input.addEventListener('change', function () {
+      Array.prototype.forEach.call(input.files, function (f) { files.push(f); });
+      input.value = '';
+      var total = files.reduce(function (n, f) { return n + f.size; }, 0);
+      if (files.length > MAX_FILES) { files = files.slice(0, MAX_FILES); onError('You can attach 5 files at most.'); }
+      else if (total > MAX_BYTES) { files.pop(); onError('Attached files can be 3 MB in total at most.'); }
+      draw();
+    });
+    function readOne(f) {
+      return new Promise(function (resolve, reject) {
+        var r = new FileReader();
+        r.onload = function () { resolve({ name: f.name, content: String(r.result).split(',')[1] || '' }); };
+        r.onerror = function () { reject(new Error('Could not read ' + f.name)); };
+        r.readAsDataURL(f);
+      });
+    }
+    return {
+      read: function () { return Promise.all(files.map(readOne)); },
+      clear: function () { files = []; draw(); },
+      count: function () { return files.length; }
+    };
+  }
+
+  // ---------- drafts (saved on the server, so they follow you to the phone) ----------
+  var draftTimer = null;
+
+  async function loadDrafts() {
+    var res = await sb.from('email_drafts').select('*').order('updated_at', { ascending: false }).limit(200);
+    if (res.error) return;
+    state.dbDrafts = res.data || [];
+    state.replyDraftIds = {};
+    state.dbDrafts.forEach(function (d) {
+      if (!d.thread_key) return;
+      state.replyDraftIds[d.thread_key] = d.id;
+      if (!state.drafts[d.thread_key]) state.drafts[d.thread_key] = d.body;
+    });
+  }
+
+  async function writeDraft(id, fields) {
+    var res = id
+      ? await sb.from('email_drafts').update(Object.assign({ updated_at: new Date().toISOString() }, fields)).eq('id', id).select('*').maybeSingle()
+      : await sb.from('email_drafts').insert(fields).select('*').maybeSingle();
+    if (res.error || !res.data) return null;
+    var i = state.dbDrafts.findIndex(function (d) { return d.id === res.data.id; });
+    if (i === -1) state.dbDrafts.unshift(res.data); else state.dbDrafts[i] = res.data;
+    state.dbDrafts.sort(function (a, b) { return a.updated_at < b.updated_at ? 1 : -1; });
+    return res.data;
+  }
+
+  async function removeDraft(id) {
+    if (!id) return;
+    await sb.from('email_drafts').delete().eq('id', id);
+    state.dbDrafts = state.dbDrafts.filter(function (d) { return d.id !== id; });
+    renderList();
+  }
+
+  async function deleteDraftFor(threadKey) {
+    var id = state.replyDraftIds[threadKey];
+    delete state.replyDraftIds[threadKey];
+    await removeDraft(id);
+  }
+
+  function scheduleDraft(kind) {
+    clearTimeout(draftTimer);
+    draftTimer = setTimeout(function () { saveDraftNow(kind); }, 1200);
+  }
+
+  async function saveDraftNow(kind) {
+    if (kind === 'compose') {
+      var body = $('compose-text').value;
+      var sig = sigBlock($('compose-from').value);
+      var empty = !$('compose-to').value.trim() && !$('compose-subject').value.trim() && (!body.trim() || body.trim() === sig.trim());
+      if (empty) { var old = state.composeDraftId; state.composeDraftId = null; return removeDraft(old); }
+      var saved = await writeDraft(state.composeDraftId, { mailbox_id: $('compose-from').value || null, thread_key: null, to_email: $('compose-to').value.trim(), cc: $('compose-cc').value.trim(), bcc: $('compose-bcc').value.trim(), subject: $('compose-subject').value.trim(), body: body });
+      if (saved) { state.composeDraftId = saved.id; $('compose-saved').textContent = 'Draft saved'; renderList(); }
+    } else if (state.activeKey) {
+      var key = state.activeKey, text = $('reply-text').value;
+      if (!text.trim()) return deleteDraftFor(key);
+      var t = threadOf(key), target = replyTarget();
+      var s2 = await writeDraft(state.replyDraftIds[key], { mailbox_id: (t && t.mailbox) || null, thread_key: key, to_email: target ? (target.direction === 'in' ? (target.reply_to || target.from_email) : target.to_email) : '', cc: $('reply-cc').value.trim(), bcc: $('reply-bcc').value.trim(), subject: t ? t.subject : '', body: text });
+      if (s2) { state.replyDraftIds[key] = s2.id; renderList(); }
+    }
+  }
+
+  function openDraft(d) {
+    if (d.thread_key && state.threads.some(function (t) { return t.key === d.thread_key; })) {
+      state.drafts[d.thread_key] = d.body;
+      return openThread(d.thread_key).then(function () {
+        $('reply-cc').value = d.cc || ''; $('reply-bcc').value = d.bcc || '';
+        $('reply-cc-row').hidden = !(d.cc || d.bcc);
+      });
+    }
+    openCompose({ draft: d });
   }
 
   // ---------- writing a new email ----------
@@ -535,7 +743,11 @@
     el.classList.toggle('adm-error', !!isError);
   }
 
-  function openCompose() {
+  var composeFiles = null, replyFiles = null;
+
+  // opts: { draft } to continue a saved draft, or { to, subject, body, mailbox } to start from something (forward)
+  function openCompose(opts) {
+    opts = opts && opts.target ? null : opts;       // the click event is not an option bag
     if (state.activeKey) state.drafts[state.activeKey] = $('reply-text').value;
     state.activeKey = null;
     state.messages = [];
@@ -546,9 +758,25 @@
     $('compose-form').hidden = false;
     $('view-app').classList.add('is-reading');
     setComposeStatus('');
+    $('compose-saved').textContent = '';
+    composeFiles.clear();
+    var d = opts && opts.draft;
+    state.composeDraftId = d ? d.id : null;
+    if (d && d.mailbox_id && state.boxes.some(function (b) { return b.id === d.mailbox_id && b.active; })) $('compose-from').value = d.mailbox_id;
+    else if (opts && opts.mailbox) $('compose-from').value = opts.mailbox;
+    $('compose-to').value = d ? d.to_email : (opts && opts.to) || '';
+    $('compose-cc').value = d ? d.cc : ''; $('compose-bcc').value = d ? d.bcc : '';
+    $('compose-cc-row').hidden = !($('compose-cc').value || $('compose-bcc').value);
+    $('compose-subject').value = d ? d.subject : (opts && opts.subject) || '';
+    composeSig = sigBlock($('compose-from').value);
+    $('compose-text').value = d ? d.body : ((opts && opts.body) || '') + composeSig;
     renderList();
     $('compose-to').focus();
+    var ta = $('compose-text');
+    if (!d) ta.setSelectionRange(0, 0);
   }
+
+  var composeSig = '';
 
   async function sendCompose(ev) {
     ev.preventDefault();
@@ -559,12 +787,16 @@
     var button = $('compose-send');
     button.disabled = true;
     setComposeStatus('Sending...');
-    var res = await sb.functions.invoke('send-reply', { body: { to: to, subject: subject, text: text, mailbox_id: $('compose-from').value || undefined } });
+    var files;
+    try { files = await composeFiles.read(); } catch (e) { button.disabled = false; return setComposeStatus(e.message, true); }
+    var res = await sb.functions.invoke('send-reply', { body: { to: to, subject: subject, text: text, mailbox_id: $('compose-from').value || undefined, cc: $('compose-cc').value.trim() || undefined, bcc: $('compose-bcc').value.trim() || undefined, attachments: files.length ? files : undefined } });
     button.disabled = false;
     if (res.error) return setComposeStatus(await errorText(res.error), true);
-    $('compose-to').value = '';
-    $('compose-subject').value = '';
-    $('compose-text').value = '';
+    clearTimeout(draftTimer);
+    var oldDraft = state.composeDraftId; state.composeDraftId = null;
+    await removeDraft(oldDraft);
+    ['compose-to', 'compose-subject', 'compose-text', 'compose-cc', 'compose-bcc'].forEach(function (id) { $(id).value = ''; });
+    composeFiles.clear();
     setComposeStatus('');
     await loadList(true);
     if (res.data && res.data.thread_key) {
@@ -575,6 +807,75 @@
       $('list-empty').hidden = false;
       $('list-empty').textContent = res.data && res.data.warning ? res.data.warning : 'Sent.';
     }
+  }
+
+  async function discardCompose() {
+    clearTimeout(draftTimer);
+    var id = state.composeDraftId; state.composeDraftId = null;
+    ['compose-to', 'compose-subject', 'compose-text', 'compose-cc', 'compose-bcc'].forEach(function (x) { $(x).value = ''; });
+    composeFiles.clear();
+    await removeDraft(id);
+    closeThread();
+  }
+
+  // ---------- conversation actions: star, unread, delete, forward ----------
+  async function patchThread(t, patch, rowFilter) {
+    var q = sb.from('emails').update(patch).eq('thread_key', t.key);
+    if (rowFilter) q = q.eq('id', rowFilter);
+    var res = await q;
+    if (res.error) { setStatus('Could not update: ' + res.error.message, true); return false; }
+    return true;
+  }
+
+  async function toggleStar(t) {
+    var on = !t.starred;
+    if (await patchThread(t, { starred: on })) { t.starred = on; t.rows.forEach(function (r) { r.starred = on; }); renderList(); if (state.activeKey === t.key) renderThread(); }
+  }
+
+  async function markUnread() {
+    var t = threadOf(state.activeKey);
+    var latestIn = t && t.rows.find(function (r) { return r.direction === 'in'; });
+    if (!latestIn) return;
+    if (await patchThread(t, { is_read: false }, latestIn.id)) { closeThread(); await loadList(true); }
+  }
+
+  async function trashOrRestore() {
+    var t = threadOf(state.activeKey);
+    if (!t) return;
+    if (await patchThread(t, { trashed: !t.trashed })) { var wasTrashed = t.trashed; closeThread(); await loadList(true); $('list-empty').hidden = false; $('list-empty').textContent = wasTrashed ? 'Restored.' : 'Moved to Trash.'; setTimeout(renderList, 2500); }
+  }
+
+  async function purgeThread() {
+    var t = threadOf(state.activeKey);
+    if (!t || !window.confirm('Delete this conversation for good? This cannot be undone.')) return;
+    var res = await sb.from('emails').delete().eq('thread_key', t.key).eq('trashed', true);
+    if (res.error) return setStatus('Could not delete: ' + res.error.message, true);
+    closeThread();
+    await loadList(true);
+  }
+
+  function forwardThread() {
+    var m = state.messages[state.messages.length - 1];
+    if (!m) return;
+    var t = threadOf(state.activeKey);
+    var who = m.direction === 'out' ? 'you' : (m.from_name ? m.from_name + ' <' + m.from_email + '>' : m.from_email);
+    var subject = /^fwd?:/i.test(m.subject || '') ? m.subject : 'Fwd: ' + (m.subject || '');
+    var body = '\n\n---------- Forwarded message ----------\nFrom: ' + who + '\nDate: ' + fmtLong(m.received_at) + '\nSubject: ' + (m.subject || '') + '\nTo: ' + m.to_email + '\n\n' + String(m.body_text || '').slice(0, 12000) +
+      ((m.attachments || []).length ? '\n\n(Attachments of the original message are not forwarded.)' : '');
+    openCompose({ subject: subject, body: body, mailbox: t && t.mailbox });
+  }
+
+  function replyAll() {
+    var target = replyTarget();
+    if (!target) return;
+    var mine = state.boxes.map(function (b) { return b.address.toLowerCase(); });
+    var main = (target.direction === 'in' ? (target.reply_to || target.from_email) : target.to_email).toLowerCase();
+    var others = [target.to_email].concat(String(target.cc_list || '').split(/[,;\s]+/)).concat(target.direction === 'in' ? [target.from_email] : [])
+      .map(function (x) { return (x || '').trim().toLowerCase(); })
+      .filter(function (x, i, a) { return x && x !== main && mine.indexOf(x) === -1 && !/@reply\.topsuppliesonline\.com$/.test(x) && a.indexOf(x) === i; });
+    $('reply-cc').value = others.join(', ');
+    $('reply-cc-row').hidden = false;
+    $('reply-text').focus();
   }
 
   async function toggleArchive() {
@@ -605,7 +906,7 @@
   async function signOut() {
     state.signedIn = false;
     clearInterval(state.timer);
-    state.threads = []; state.messages = []; state.activeKey = null; state.drafts = {}; state.boxes = []; state.mailbox = 'all'; state.role = ''; $('team-open').hidden = true; section = 'inbox';
+    state.threads = []; state.messages = []; state.activeKey = null; state.drafts = {}; state.dbDrafts = []; state.replyDraftIds = {}; state.composeDraftId = null; state.boxes = []; state.mailbox = 'all'; state.role = ''; $('team-open').hidden = true; section = 'inbox';
     await sb.auth.signOut();
     document.title = 'Inbox | TOP Supplies & Infrastructures';
     closeThread();
@@ -639,7 +940,27 @@
     $('sign-out').addEventListener('click', signOut);
     $('denied-out').addEventListener('click', signOut);
     $('reply-form').addEventListener('submit', sendReply);
-    $('compose-open').addEventListener('click', openCompose);
+    composeFiles = makePicker('compose-file', 'compose-chips', function (m) { setComposeStatus(m, true); });
+    replyFiles = makePicker('reply-file', 'reply-chips', function (m) { setStatus(m, true); });
+    $('compose-open').addEventListener('click', function () { openCompose({ mailbox: state.mailbox !== 'all' ? state.mailbox : undefined }); });
+    $('compose-cc-toggle').addEventListener('click', function () { $('compose-cc-row').hidden = !$('compose-cc-row').hidden; });
+    $('reply-cc-toggle').addEventListener('click', function () { $('reply-cc-row').hidden = !$('reply-cc-row').hidden; });
+    $('reply-all').addEventListener('click', replyAll);
+    $('compose-discard').addEventListener('click', discardCompose);
+    $('compose-from').addEventListener('change', function () {
+      var ta = $('compose-text'), next = sigBlock($('compose-from').value);
+      if (composeSig && ta.value.endsWith(composeSig)) ta.value = ta.value.slice(0, ta.value.length - composeSig.length) + next;
+      else if (!ta.value.trim()) ta.value = next;
+      composeSig = next;
+      scheduleDraft('compose');
+    });
+    ['compose-to', 'compose-cc', 'compose-bcc', 'compose-subject', 'compose-text'].forEach(function (id) { $(id).addEventListener('input', function () { scheduleDraft('compose'); }); });
+    $('reply-text').addEventListener('input', function () { scheduleDraft('reply'); });
+    $('star').addEventListener('click', function () { var t = threadOf(state.activeKey); if (t) toggleStar(t); });
+    $('unread').addEventListener('click', markUnread);
+    $('trash').addEventListener('click', trashOrRestore);
+    $('purge').addEventListener('click', purgeThread);
+    $('forward').addEventListener('click', forwardThread);
     $('mailboxes-open').addEventListener('click', openMailboxes);
     $('mailbox-back').addEventListener('click', closeThread);
     $('team-open').addEventListener('click', openTeam);

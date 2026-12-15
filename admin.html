@@ -62,9 +62,13 @@
     <aside class="adm-list" id="list-pane" aria-label="Conversations">
       <div class="adm-tools">
         <button class="btn btn-red btn-sm adm-compose-btn" type="button" id="compose-open">New email</button>
-        <div class="adm-tabs" role="tablist">
+        <div class="adm-tabs" role="tablist" aria-label="Folders">
           <button type="button" role="tab" class="is-on" data-tab="inbox" aria-selected="true">Inbox <b id="count-inbox"></b></button>
-          <button type="button" role="tab" data-tab="archived" aria-selected="false">Archived</button>
+          <button type="button" role="tab" data-tab="starred" aria-selected="false">Starred</button>
+          <button type="button" role="tab" data-tab="sent" aria-selected="false">Sent</button>
+          <button type="button" role="tab" data-tab="drafts" aria-selected="false">Drafts <b id="count-drafts"></b></button>
+          <button type="button" role="tab" data-tab="archive" aria-selected="false">Archive</button>
+          <button type="button" role="tab" data-tab="trash" aria-selected="false">Trash</button>
         </div>
         <div class="adm-boxrow">
           <label class="sr-only" for="mailbox-filter">Mailbox</label>
@@ -89,12 +93,30 @@
         <header class="adm-read-head">
           <button class="adm-link adm-back" type="button" id="back">&larr; Inbox</button>
           <h2 id="read-subject" tabindex="-1"></h2>
-          <button class="btn btn-dark btn-sm" type="button" id="archive">Archive</button>
+          <div class="adm-read-actions">
+            <button class="adm-icon" type="button" id="star" aria-label="Star" aria-pressed="false" title="Star">&#9734;</button>
+            <button class="btn btn-dark btn-sm" type="button" id="archive">Archive</button>
+            <button class="btn btn-dark btn-sm" type="button" id="unread">Mark unread</button>
+            <button class="btn btn-dark btn-sm" type="button" id="forward">Forward</button>
+            <button class="btn btn-dark btn-sm" type="button" id="trash">Delete</button>
+            <button class="btn btn-dark btn-sm adm-danger" type="button" id="purge" hidden>Delete forever</button>
+          </div>
         </header>
         <div id="messages"></div>
         <form class="adm-reply" id="reply-form">
           <label class="sr-only" for="reply-text">Your reply</label>
           <textarea id="reply-text" rows="4" maxlength="20000" placeholder="Write your reply"></textarea>
+          <div class="adm-cc" id="reply-cc-row" hidden>
+            <label class="field">Cc<input type="text" id="reply-cc" autocomplete="off" placeholder="name@example.com, other@example.com"></label>
+            <label class="field">Bcc<input type="text" id="reply-bcc" autocomplete="off"></label>
+          </div>
+          <div class="adm-attach-row"><ul class="adm-chips" id="reply-chips"></ul></div>
+          <div class="adm-reply-tools">
+            <label class="adm-link adm-filebtn">Attach<input type="file" id="reply-file" multiple hidden></label>
+            <button class="adm-link" type="button" id="reply-cc-toggle">Cc / Bcc</button>
+            <button class="adm-link" type="button" id="reply-all">Reply all</button>
+            <label class="adm-check"><input type="checkbox" id="reply-quote" checked> Include signature and original message</label>
+          </div>
           <div class="adm-reply-foot">
             <span id="reply-to" class="adm-muted"></span>
             <span id="reply-status" class="adm-muted" role="status"></span>
@@ -157,11 +179,22 @@
         <div class="adm-compose-body">
           <label class="field">From<select id="compose-from"></select></label>
           <label class="field">To<input type="email" id="compose-to" autocomplete="off" maxlength="254" placeholder="name@example.com" required></label>
+          <p class="adm-cc-toggle"><button class="adm-link" type="button" id="compose-cc-toggle">Add Cc / Bcc</button></p>
+          <div class="adm-cc" id="compose-cc-row" hidden>
+            <label class="field">Cc<input type="text" id="compose-cc" autocomplete="off" placeholder="name@example.com, other@example.com"></label>
+            <label class="field">Bcc<input type="text" id="compose-bcc" autocomplete="off"></label>
+          </div>
           <label class="field">Subject<input type="text" id="compose-subject" maxlength="200" required></label>
           <label class="field">Message<textarea id="compose-text" rows="12" maxlength="20000" required></textarea></label>
+          <div class="adm-attach-row">
+            <label class="adm-link adm-filebtn">Attach files<input type="file" id="compose-file" multiple hidden></label>
+            <ul class="adm-chips" id="compose-chips"></ul>
+          </div>
           <div class="adm-reply-foot">
             <span id="compose-status" class="adm-muted" role="status"></span>
-            <button class="btn btn-dark btn-sm" type="button" id="compose-cancel">Cancel</button>
+            <span id="compose-saved" class="adm-muted"></span>
+            <button class="btn btn-dark btn-sm" type="button" id="compose-cancel">Close</button>
+            <button class="btn btn-dark btn-sm adm-danger" type="button" id="compose-discard">Discard</button>
             <button class="btn btn-red btn-sm" type="submit" id="compose-send">Send email</button>
           </div>
         </div>
