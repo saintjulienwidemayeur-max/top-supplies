@@ -5,10 +5,12 @@
 //
 // Secrets to set (see supabase/README.md):
 //   BREVO_API_KEY   Brevo API key (never put it in the website)
-//   SENDER_EMAIL    address replies are sent from, on a domain verified in Brevo
-//   SENDER_NAME     optional, default "TOP Supplies & Infrastructures"
-//   REPLY_TO_EMAIL  optional, address on the Brevo inbound subdomain, so the customer's answer comes back
-//                   into the inbox. Default: SENDER_EMAIL.
+// Optional (the defaults below are the ones for this site):
+//   SENDER_EMAIL    address replies are sent from, on a domain verified in Brevo.
+//                   Default: info@topsuppliesonline.com
+//   SENDER_NAME     default "TOP Supplies & Infrastructures"
+//   REPLY_TO_EMAIL  address on the Brevo inbound subdomain, so the customer's answer comes back
+//                   into the inbox. Default: inbox@reply.topsuppliesonline.com
 
 import { createClient } from "npm:@supabase/supabase-js@2";
 import { buildReply, isEmail, normalizeSubject, normId, type OriginalEmail, validateReplyInput } from "../_shared/mail.ts";
@@ -64,11 +66,11 @@ Deno.serve(async (req: Request) => {
   if (!input.ok) return reply(400, { error: input.error });
 
   const apiKey = Deno.env.get("BREVO_API_KEY") ?? "";
-  const senderEmail = (Deno.env.get("SENDER_EMAIL") ?? "").trim().toLowerCase();
+  const senderEmail = (Deno.env.get("SENDER_EMAIL") || "info@topsuppliesonline.com").trim().toLowerCase();
   if (!apiKey || !isEmail(senderEmail)) {
-    return reply(500, { error: "Email sending is not set up yet (BREVO_API_KEY / SENDER_EMAIL are missing)" });
+    return reply(500, { error: "Email sending is not set up yet (BREVO_API_KEY is missing)" });
   }
-  const replyToEmail = (Deno.env.get("REPLY_TO_EMAIL") ?? "").trim().toLowerCase();
+  const replyToEmail = (Deno.env.get("REPLY_TO_EMAIL") || "inbox@reply.topsuppliesonline.com").trim().toLowerCase();
   const cfg = {
     senderName: Deno.env.get("SENDER_NAME") || "TOP Supplies & Infrastructures",
     senderEmail,

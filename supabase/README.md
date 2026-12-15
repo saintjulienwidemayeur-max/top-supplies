@@ -20,8 +20,10 @@ handles the admin login. Only people listed in the `admins` table can read anyth
 | Downloads attachments | `supabase/functions/get-attachment/` |
 | Shared logic + tests | `supabase/functions/_shared/` |
 
-> **Status:** tested with a stand-in for Supabase (database rules, the page, the functions' logic).
-> **Not yet tested against a real Supabase project or a real Brevo account.** Do the test in step 8 first.
+> **Status:** the database and the three functions are deployed on the project in `assets/js/admin-config.js`
+> (steps 2 and 4 are done; what is left is the admin user, the two secrets, Brevo and DNS).
+> Tested with a stand-in for Supabase (database rules, the page, the functions' logic), and the database rules were
+> checked on the real project. **Not yet tested with a real Brevo account.** Do the test in step 8 first.
 > The attachment download uses Brevo's inbound-attachment endpoint from memory and is the least certain part.
 
 ## 1. Which address do customers write to?
@@ -69,20 +71,18 @@ which functions need a login and which do not):
 supabase login
 supabase link --project-ref YOUR_PROJECT_REF
 supabase functions deploy inbound-email send-reply get-attachment
-supabase secrets set INBOUND_TOKEN="$(openssl rand -hex 32)" \
-  BREVO_API_KEY="..." SENDER_EMAIL="info@topsuppliesonline.com" \
-  SENDER_NAME="TOP Supplies & Infrastructures" REPLY_TO_EMAIL="inbox@reply.topsuppliesonline.com"
+supabase secrets set INBOUND_TOKEN="$(openssl rand -hex 32)" BREVO_API_KEY="..."
 ```
 
 Or set the secrets in the dashboard (Edge Functions → Secrets). Write the `INBOUND_TOKEN` down, you need it in step 5.
 
 | Secret | Meaning |
 |---|---|
-| `INBOUND_TOKEN` | long random text; only Brevo (which has it in the URL) may post mail |
-| `BREVO_API_KEY` | Brevo API key |
-| `SENDER_EMAIL` | address replies are sent from (verified in Brevo) |
-| `SENDER_NAME` | optional, shown as the sender name |
-| `REPLY_TO_EMAIL` | address on the Brevo inbound subdomain, so the customer's answer comes back into the inbox |
+| `INBOUND_TOKEN` | **required.** Long random text; only Brevo (which has it in the URL) may post mail |
+| `BREVO_API_KEY` | **required.** Brevo API key |
+| `SENDER_EMAIL` | optional, default `info@topsuppliesonline.com` (must be verified in Brevo) |
+| `SENDER_NAME` | optional, default `TOP Supplies & Infrastructures` |
+| `REPLY_TO_EMAIL` | optional, default `inbox@reply.topsuppliesonline.com` (an address on the Brevo inbound subdomain, so the customer's answer comes back into the inbox) |
 
 ## 5. Tell Brevo where to send incoming mail
 

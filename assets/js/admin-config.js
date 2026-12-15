@@ -7,6 +7,6 @@
 //
 // NEVER put a "secret" or "service_role" key here.
 window.ADMIN_CONFIG = {
-  supabaseUrl: "",
-  supabaseKey: ""
+  supabaseUrl: "https://hvqmipmbhvmhxlifseco.supabase.co",
+  supabaseKey: "sb_publishable_l6MOrELJgKvjxJJEpuLzLA_XBnDP-wD"
 };
