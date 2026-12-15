@@ -7,7 +7,7 @@
 // Secret to set: INBOUND_TOKEN (a long random string). See supabase/README.md.
 
 import { createClient } from "npm:@supabase/supabase-js@2";
-import { type EmailRow, type InboxDb, parseBrevoPayload, processInbound, tokenMatches } from "../_shared/mail.ts";
+import { type EmailRow, type InboxDb, type Mailbox, parseBrevoPayload, processInbound, tokenMatches } from "../_shared/mail.ts";
 
 function secretKey(): string {
   const json = Deno.env.get("SUPABASE_SECRET_KEYS");
@@ -58,6 +58,12 @@ const db: InboxDb = {
     if (error?.code === "23505") return "duplicate"; // Brevo retried a message we already have
     if (error) throw error;
     return "inserted";
+  },
+
+  async mailboxes() {
+    const { data, error } = await supabase.from("mailboxes").select("id, name, address, inbound_local").eq("active", true);
+    if (error) throw error;
+    return (data ?? []) as Mailbox[];
   },
 
   async unarchive(threadKey: string) {

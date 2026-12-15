@@ -13,3 +13,6 @@ verify_jwt = true
 # Download of an attachment: admin only.
 [functions.get-attachment]
 verify_jwt = true
+
+[functions.manage-mailbox]
+verify_jwt = true

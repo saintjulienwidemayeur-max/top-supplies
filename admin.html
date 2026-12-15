@@ -53,6 +53,11 @@
           <button type="button" role="tab" class="is-on" data-tab="inbox" aria-selected="true">Inbox <b id="count-inbox"></b></button>
           <button type="button" role="tab" data-tab="archived" aria-selected="false">Archived</button>
         </div>
+        <div class="adm-boxrow">
+          <label class="sr-only" for="mailbox-filter">Mailbox</label>
+          <select id="mailbox-filter"><option value="all">All mailboxes</option></select>
+          <button class="adm-link" type="button" id="mailboxes-open">Mailboxes</button>
+        </div>
         <div class="adm-search">
           <label class="sr-only" for="q">Search</label>
           <input type="search" id="q" placeholder="Search name, email, subject">
@@ -84,12 +89,35 @@
         </form>
       </div>
 
+      <section class="adm-compose" id="mailbox-panel" hidden aria-labelledby="mailbox-title">
+        <header class="adm-read-head">
+          <button class="adm-link adm-back" type="button" id="mailbox-back">&larr; Inbox</button>
+          <h2 id="mailbox-title" tabindex="-1">Mailboxes</h2>
+        </header>
+        <div class="adm-compose-body">
+          <ul class="adm-boxes" id="mailbox-list"></ul>
+          <form id="mailbox-form" class="adm-boxform" novalidate>
+            <h3>Create a mailbox</h3>
+            <label class="field">Name<input type="text" id="mailbox-name" maxlength="60" placeholder="Sales" required></label>
+            <label class="field">Address
+              <span class="adm-addr"><input type="text" id="mailbox-local" maxlength="64" placeholder="sales" autocomplete="off" autocapitalize="none" required><span>@topsuppliesonline.com</span></span>
+            </label>
+            <div class="adm-reply-foot">
+              <span id="mailbox-status" class="adm-muted" role="status"></span>
+              <button class="btn btn-red btn-sm" type="submit" id="mailbox-create">Create mailbox</button>
+            </div>
+          </form>
+          <p class="adm-muted" id="mailbox-help"></p>
+        </div>
+      </section>
+
       <form class="adm-compose" id="compose-form" hidden novalidate>
         <header class="adm-read-head">
           <button class="adm-link adm-back" type="button" id="compose-back">&larr; Inbox</button>
           <h2 id="compose-title" tabindex="-1">New email</h2>
         </header>
         <div class="adm-compose-body">
+          <label class="field">From<select id="compose-from"></select></label>
           <label class="field">To<input type="email" id="compose-to" autocomplete="off" maxlength="254" placeholder="name@example.com" required></label>
           <label class="field">Subject<input type="text" id="compose-subject" maxlength="200" required></label>
           <label class="field">Message<textarea id="compose-text" rows="12" maxlength="20000" required></textarea></label>

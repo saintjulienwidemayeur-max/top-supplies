@@ -12,6 +12,7 @@ export type InboundMail = {
   from: Addr;
   replyTo: Addr | null;
   to: Addr[];
+  recipients: string[]; // every address it was sent to (To, Cc and forwarding headers), lower case
   subject: string;
   bodyText: string;
   bodyHtml: string | null;
@@ -139,6 +140,14 @@ export function parseBrevoPayload(body: unknown): InboundMail[] {
     if (!text && html) text = clean(htmlToText(html));
 
     const refsRaw = headerValue(headers, "References") ?? "";
+    const toList = parseAddressList(pick(raw, "To"));
+    const recipients = [
+      ...toList.map((a) => a.email),
+      ...parseAddressList(pick(raw, "Cc")).map((a) => a.email),
+      ...["Delivered-To", "X-Original-To", "X-Forwarded-To", "X-Envelope-To"]
+        .map((h) => parseAddress(headerValue(headers, h))?.email)
+        .filter((x): x is string => !!x),
+    ].filter((x, i, all) => all.indexOf(x) === i);
     const atts = pick(raw, "Attachments");
     const spam = Number(pick(raw, "SpamScore"));
     const sent = new Date(String(pick(raw, "SentAtDate", "Date") ?? ""));
@@ -150,7 +159,8 @@ export function parseBrevoPayload(body: unknown): InboundMail[] {
       references: refsRaw.split(/\s+/).map(normId).filter((x): x is string => x !== null).slice(0, 20),
       from,
       replyTo: parseAddress(pick(raw, "ReplyTo", "Reply-To")),
-      to: parseAddressList(pick(raw, "To")),
+      to: toList,
+      recipients,
       subject: clean(pick(raw, "Subject"), 500),
       bodyText: text,
       bodyHtml: html || null,
@@ -179,6 +189,62 @@ export function tokenMatches(given: string, expected: string): boolean {
 }
 
 // ---------------------------------------------------------------------------
+// Mailboxes (addresses such as contact@ and sales@)
+
+export type Mailbox = { id: string; name?: string; address: string; inbound_local: string };
+
+export const DEFAULT_INBOUND_DOMAIN = "reply.topsuppliesonline.com";
+export const DEFAULT_MAILBOX_DOMAIN = "topsuppliesonline.com";
+
+/**
+ * Which mailbox a received mail belongs to. A mail is matched by the public address (sales@topsuppliesonline.com,
+ * when it was forwarded) or by the address on the inbound subdomain (sales@reply.topsuppliesonline.com).
+ * An exact public address wins over an alias match.
+ */
+export function matchMailbox(
+  recipients: string[],
+  boxes: Mailbox[],
+  domains: string[] = [DEFAULT_INBOUND_DOMAIN, DEFAULT_MAILBOX_DOMAIN],
+): string | null {
+  const list = recipients.map((r) => r.trim().toLowerCase());
+  for (const r of list) {
+    const exact = boxes.find((b) => b.address === r);
+    if (exact) return exact.id;
+  }
+  for (const r of list) {
+    const at = r.lastIndexOf("@");
+    if (at < 1 || !domains.includes(r.slice(at + 1))) continue;
+    const alias = boxes.find((b) => b.inbound_local === r.slice(0, at));
+    if (alias) return alias.id;
+  }
+  return null;
+}
+
+/** Sender settings for one mailbox: mail goes out from its address and answers come back to its inbound address. */
+export function senderFor(box: Mailbox, base: SenderConfig): SenderConfig {
+  const domain = base.replyToEmail.split("@")[1] || DEFAULT_INBOUND_DOMAIN;
+  return { senderName: base.senderName, senderEmail: box.address, replyToEmail: `${box.inbound_local}@${domain}` };
+}
+
+const LOCAL_RE = /^[a-z0-9][a-z0-9._-]{0,63}$/;
+
+export function validateMailboxInput(
+  body: unknown,
+  domain: string = DEFAULT_MAILBOX_DOMAIN,
+): { ok: true; name: string; local: string; address: string } | { ok: false; error: string } {
+  if (!isObj(body)) return { ok: false, error: "Invalid request" };
+  // deno-lint-ignore no-control-regex
+  const name = typeof body.name === "string" ? body.name.replace(/[\u0000-\u001f]+/g, " ").trim() : "";
+  const local = typeof body.local === "string" ? body.local.trim().toLowerCase() : "";
+  if (!name) return { ok: false, error: "Give the mailbox a name" };
+  if (name.length > 60) return { ok: false, error: "The name is too long (max 60 characters)" };
+  if (!LOCAL_RE.test(local) || local.endsWith(".") || local.includes("..")) {
+    return { ok: false, error: "The address can only use letters, digits, dot, dash and underscore (for example: sales)" };
+  }
+  return { ok: true, name, local, address: `${local}@${domain}` };
+}
+
+// ---------------------------------------------------------------------------
 // Storing inbound mail
 
 export type EmailRow = {
@@ -199,6 +265,7 @@ export type EmailRow = {
   spam_score: number | null;
   is_read: boolean;
   received_at: string;
+  mailbox_id: string | null;
 };
 
 /** The few database operations the inbox needs. The Edge Functions implement it with supabase-js. */
@@ -207,6 +274,7 @@ export interface InboxDb {
   threadBySubject(counterpart: string, subjectNorm: string, sinceIso: string): Promise<string | null>;
   insert(row: EmailRow): Promise<"inserted" | "duplicate">;
   unarchive(threadKey: string): Promise<void>;
+  mailboxes(): Promise<Mailbox[]>;
 }
 
 const THREAD_WINDOW_DAYS = 60;
@@ -218,6 +286,7 @@ export async function processInbound(
 ): Promise<{ inserted: number; duplicates: number }> {
   let inserted = 0;
   let duplicates = 0;
+  const boxes = await db.mailboxes();
   const since = new Date(now.getTime() - THREAD_WINDOW_DAYS * 86_400_000).toISOString();
 
   for (const m of mails) {
@@ -248,6 +317,7 @@ export async function processInbound(
       spam_score: m.spamScore,
       is_read: false,
       received_at: m.sentAt && new Date(m.sentAt) <= now ? m.sentAt : now.toISOString(),
+      mailbox_id: matchMailbox(m.recipients, boxes),
     });
 
     if (result === "duplicate") {
@@ -336,7 +406,7 @@ export function buildReply(orig: OriginalEmail, text: string, cfg: SenderConfig,
 
 export function validateComposeInput(
   body: unknown,
-): { ok: true; to: string; subject: string; text: string } | { ok: false; error: string } {
+): { ok: true; to: string; subject: string; text: string; mailboxId: string | null } | { ok: false; error: string } {
   if (!isObj(body)) return { ok: false, error: "Invalid request" };
   const to = typeof body.to === "string" ? body.to.trim().toLowerCase() : "";
   // Line breaks are removed so a subject can never smuggle in extra mail headers.
@@ -347,7 +417,9 @@ export function validateComposeInput(
   if (subject.length > 200) return { ok: false, error: "The subject is too long (max 200 characters)" };
   if (!text) return { ok: false, error: "The message is empty" };
   if (text.length > MAX_REPLY_CHARS) return { ok: false, error: `The message is too long (max ${MAX_REPLY_CHARS} characters)` };
-  return { ok: true, to, subject, text };
+  const mailboxId = body.mailbox_id === undefined || body.mailbox_id === null || body.mailbox_id === "" ? null : body.mailbox_id;
+  if (mailboxId !== null && (typeof mailboxId !== "string" || !UUID_RE.test(mailboxId))) return { ok: false, error: "Unknown mailbox" };
+  return { ok: true, to, subject, text, mailboxId };
 }
 
 /** Body for Brevo's POST /v3/smtp/email for a brand new message. */

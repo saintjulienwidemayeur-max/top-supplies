@@ -7,12 +7,12 @@
   var $ = function (id) { return document.getElementById(id); };
   var VIEWS = ['setup', 'login', 'denied', 'app'];
 
-  var LIST_COLS = 'id,direction,thread_key,from_name,from_email,reply_to,to_email,subject,snippet,received_at,is_read,archived,attachments';
+  var LIST_COLS = 'id,direction,thread_key,from_name,from_email,reply_to,to_email,subject,snippet,received_at,is_read,archived,attachments,mailbox_id';
   var MSG_COLS = 'id,direction,from_name,from_email,reply_to,to_email,subject,body_text,has_html,attachments,received_at';
   var POLL_MS = 30000;
 
   var sb = null;
-  var state = { tab: 'inbox', onlyUnread: false, q: '', threads: [], activeKey: null, messages: [], drafts: {}, timer: null, signedIn: false };
+  var state = { mailbox: 'all', boxes: [], tab: 'inbox', onlyUnread: false, q: '', threads: [], activeKey: null, messages: [], drafts: {}, timer: null, signedIn: false };
 
   // ---------- small helpers ----------
   function h(tag, attrs) {
@@ -95,6 +95,7 @@
         unread: t.rows.filter(function (r) { return r.direction === 'in' && !r.is_read; }).length,
         count: t.rows.length,
         archived: !!latest.archived,
+        mailbox: (t.rows.find(function (r) { return r.mailbox_id; }) || {}).mailbox_id || null,
         attachments: t.rows.some(function (r) { return (r.attachments || []).length > 0; }),
         search: [subject, who, whoEmail, latest.snippet].join(' ').toLowerCase()
       };
@@ -105,9 +106,98 @@
     var q = state.q.trim().toLowerCase();
     return state.threads.filter(function (t) {
       if ((state.tab === 'archived') !== t.archived) return false;
+      if (state.mailbox !== 'all' && t.mailbox !== state.mailbox) return false;
       if (state.onlyUnread && t.unread === 0) return false;
       return !q || t.search.indexOf(q) !== -1;
     });
+  }
+
+  function boxName(id) {
+    var b = state.boxes.find(function (x) { return x.id === id; });
+    return b ? b.name : '';
+  }
+
+  // ---------- mailboxes ----------
+  function renderBoxControls() {
+    var filter = $('mailbox-filter');
+    var keep = state.mailbox;
+    filter.replaceChildren.apply(filter, [h('option', { value: 'all', text: 'All mailboxes' })].concat(
+      state.boxes.map(function (b) { return h('option', { value: b.id, text: b.name + (b.active ? '' : ' (off)') }); })));
+    if (keep !== 'all' && !state.boxes.some(function (b) { return b.id === keep; })) keep = state.mailbox = 'all';
+    filter.value = keep;
+
+    var from = $('compose-from');
+    var chosen = from.value;
+    var active = state.boxes.filter(function (b) { return b.active; });
+    from.replaceChildren.apply(from, [h('option', { value: '', text: 'Default sender' })].concat(
+      active.map(function (b) { return h('option', { value: b.id, text: b.name + ' <' + b.address + '>' }); })));
+    if (chosen && active.some(function (b) { return b.id === chosen; })) from.value = chosen;
+    else if (keep !== 'all' && active.some(function (b) { return b.id === keep; })) from.value = keep;
+    else if (active.length) from.value = active[0].id;
+
+    var list = $('mailbox-list');
+    list.replaceChildren.apply(list, state.boxes.map(function (b) {
+      return h('li', { class: b.active ? '' : 'is-off' },
+        h('span', { class: 'box-info' },
+          h('b', { text: b.name }),
+          h('span', { class: 'box-addr', text: b.address }),
+          h('span', { class: 'box-addr', text: 'Receives at ' + b.inbound_local + '@reply.topsuppliesonline.com' })),
+        h('button', { type: 'button', class: 'btn btn-dark btn-sm', text: b.active ? 'Switch off' : 'Switch on',
+          onclick: function () { toggleBox(b); } }));
+    }));
+  }
+
+  async function loadBoxes() {
+    var res = await sb.from('mailboxes').select('id,name,address,inbound_local,active').order('created_at', { ascending: true });
+    if (res.error) return;
+    state.boxes = res.data || [];
+    renderBoxControls();
+  }
+
+  function setBoxStatus(text, isError) {
+    var el = $('mailbox-status');
+    el.textContent = text || '';
+    el.classList.toggle('adm-error', !!isError);
+  }
+
+  function openMailboxes() {
+    if (state.activeKey) state.drafts[state.activeKey] = $('reply-text').value;
+    state.activeKey = null;
+    state.messages = [];
+    $('read-empty').hidden = true;
+    $('read-body').hidden = true;
+    $('compose-form').hidden = true;
+    $('mailbox-panel').hidden = false;
+    $('view-app').classList.add('is-reading');
+    setBoxStatus('');
+    $('mailbox-help').textContent = '';
+    renderList();
+    $('mailbox-title').focus({ preventScroll: true });
+  }
+
+  async function createBox(ev) {
+    ev.preventDefault();
+    var name = $('mailbox-name').value.trim();
+    var local = $('mailbox-local').value.trim().toLowerCase();
+    if (!name || !local) return setBoxStatus('Fill in the name and the address.', true);
+    var button = $('mailbox-create');
+    button.disabled = true;
+    setBoxStatus('Creating...');
+    var res = await sb.functions.invoke('manage-mailbox', { body: { action: 'create', name: name, local: local } });
+    button.disabled = false;
+    if (res.error) return setBoxStatus(await errorText(res.error), true);
+    $('mailbox-name').value = '';
+    $('mailbox-local').value = '';
+    setBoxStatus('Created ' + res.data.mailbox.address + '.');
+    $('mailbox-help').textContent = 'Customers can write to ' + res.data.inbound_address + ' and it lands here. To also receive mail sent to ' +
+      res.data.mailbox.address + ', forward that address to ' + res.data.inbound_address + ' in your domain email settings.';
+    await loadBoxes();
+  }
+
+  async function toggleBox(b) {
+    var res = await sb.functions.invoke('manage-mailbox', { body: { action: 'update', id: b.id, active: !b.active } });
+    if (res.error) return setBoxStatus(await errorText(res.error), true);
+    await loadBoxes();
   }
 
   function renderList() {
@@ -131,7 +221,8 @@
           h('span', { class: 'thr-meta' },
             t.unread ? h('span', { class: 'badge badge-new', text: t.unread + ' new' }) : null,
             t.count > 1 ? h('span', { class: 'badge', text: t.count + ' messages' }) : null,
-            t.attachments ? h('span', { class: 'badge', text: 'attachment' }) : null)));
+            t.attachments ? h('span', { class: 'badge', text: 'attachment' }) : null,
+            state.mailbox === 'all' && boxName(t.mailbox) ? h('span', { class: 'thr-box', text: boxName(t.mailbox) }) : null)));
     }));
 
     var empty = $('list-empty');
@@ -256,6 +347,7 @@
     setStatus('');
     $('read-empty').hidden = true;
     $('compose-form').hidden = true;
+    $('mailbox-panel').hidden = true;
     $('read-body').hidden = false;
     $('view-app').classList.add('is-reading');
     renderList();
@@ -275,6 +367,7 @@
     state.messages = [];
     $('read-body').hidden = true;
     $('compose-form').hidden = true;
+    $('mailbox-panel').hidden = true;
     $('read-empty').hidden = false;
     $('view-app').classList.remove('is-reading');
     renderList();
@@ -312,6 +405,7 @@
     state.messages = [];
     $('read-empty').hidden = true;
     $('read-body').hidden = true;
+    $('mailbox-panel').hidden = true;
     $('compose-form').hidden = false;
     $('view-app').classList.add('is-reading');
     setComposeStatus('');
@@ -328,7 +422,7 @@
     var button = $('compose-send');
     button.disabled = true;
     setComposeStatus('Sending...');
-    var res = await sb.functions.invoke('send-reply', { body: { to: to, subject: subject, text: text } });
+    var res = await sb.functions.invoke('send-reply', { body: { to: to, subject: subject, text: text, mailbox_id: $('compose-from').value || undefined } });
     button.disabled = false;
     if (res.error) return setComposeStatus(await errorText(res.error), true);
     $('compose-to').value = '';
@@ -362,6 +456,7 @@
     state.signedIn = true;
     $('user-email').textContent = session.user && session.user.email ? session.user.email : '';
     show('app');
+    await loadBoxes();
     await loadList();
     clearInterval(state.timer);
     state.timer = setInterval(function () { if (!document.hidden) loadList(true); }, POLL_MS);
@@ -370,7 +465,7 @@
   async function signOut() {
     state.signedIn = false;
     clearInterval(state.timer);
-    state.threads = []; state.messages = []; state.activeKey = null; state.drafts = {};
+    state.threads = []; state.messages = []; state.activeKey = null; state.drafts = {}; state.boxes = []; state.mailbox = 'all';
     await sb.auth.signOut();
     document.title = 'Inbox | TOP Supplies & Infrastructures';
     closeThread();
@@ -404,6 +499,10 @@
     $('denied-out').addEventListener('click', signOut);
     $('reply-form').addEventListener('submit', sendReply);
     $('compose-open').addEventListener('click', openCompose);
+    $('mailboxes-open').addEventListener('click', openMailboxes);
+    $('mailbox-back').addEventListener('click', closeThread);
+    $('mailbox-form').addEventListener('submit', createBox);
+    $('mailbox-filter').addEventListener('change', function (e) { state.mailbox = e.target.value; closeThread(); });
     $('compose-form').addEventListener('submit', sendCompose);
     $('compose-cancel').addEventListener('click', closeThread);
     $('compose-back').addEventListener('click', closeThread);

@@ -130,3 +130,15 @@ never put a `secret` or `service_role` key there). Then open `https://YOUR-SITE/
 ```bash
 deno test supabase/functions/_shared/     # parsing, threading, reply building (16 tests)
 ```
+
+## Mailboxes (contact@, sales@, ...)
+
+Migration `20261215000000_mailboxes.sql` adds `public.mailboxes`. In the admin, **Mailboxes** creates a new address (for
+example `billing@topsuppliesonline.com`): the `manage-mailbox` function registers it as a sender in Brevo and saves it.
+Deploy it like the others (`verify_jwt = true`).
+
+- Sending: choose the mailbox in **From** when writing a new email; a reply goes out from the mailbox the message came to.
+  Answers return to `<name>@reply.topsuppliesonline.com`, so they land in the same mailbox.
+- Receiving: Brevo inbound only works on the `reply` subdomain. Customers can write to `<name>@reply.topsuppliesonline.com`
+  directly. To also receive mail sent to `<name>@topsuppliesonline.com`, forward that address to the `reply` one in the
+  domain's email settings (GoDaddy forwarding).

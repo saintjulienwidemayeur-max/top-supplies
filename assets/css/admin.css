@@ -26,6 +26,20 @@ body.adm{background:var(--concrete);min-height:100vh;display:flex;flex-direction
 .adm-list{display:flex;flex-direction:column;min-height:0;background:#fff;border-right:1px solid var(--line)}
 .adm-tools{flex:none;padding:12px 16px;border-bottom:1px solid var(--line);display:flex;flex-direction:column;gap:10px}
 .adm-compose-btn{align-self:flex-start}
+.adm-boxrow{display:flex;align-items:center;gap:10px}
+.adm-boxrow select{flex:1;min-width:0;padding:8px 10px;border:1px solid var(--line);background:#fff;font:inherit;font-size:14px}
+.adm-boxes{list-style:none;margin:0;padding:0;display:flex;flex-direction:column;gap:8px}
+.adm-boxes li{display:flex;align-items:center;gap:12px;padding:12px 14px;border:1px solid var(--line);background:#fff;flex-wrap:wrap}
+.adm-boxes .box-info{flex:1;min-width:180px;display:flex;flex-direction:column;gap:2px}
+.adm-boxes .box-addr{font-size:13px;color:var(--steel);overflow-wrap:anywhere}
+.adm-boxes li.is-off{opacity:.6}
+.adm-boxform{display:flex;flex-direction:column;gap:16px;padding-top:8px;border-top:1px solid var(--line)}
+.adm-boxform h3{margin:12px 0 0;font-size:16px}
+.adm-addr{display:flex;align-items:center;gap:6px}
+.adm-addr input{flex:1;min-width:0}
+.adm-addr span{color:var(--steel);white-space:nowrap}
+.adm-compose select{padding:11px 12px;border:1px solid var(--line);background:#fff;font:inherit}
+.thr-box{font-size:11px;font-weight:700;letter-spacing:.06em;text-transform:uppercase;color:var(--steel)}
 .adm-tabs{display:flex;gap:4px}
 .adm-tabs button{flex:1;padding:9px 12px;background:none;border:0;border-bottom:3px solid transparent;font:inherit;font-weight:700;font-size:13px;letter-spacing:.08em;text-transform:uppercase;color:var(--steel);cursor:pointer}
 .adm-tabs button.is-on{color:var(--carbon);border-bottom-color:var(--red)}

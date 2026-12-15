@@ -3,6 +3,10 @@ import assert from "node:assert/strict";
 import {
   buildNewMessage,
   buildReply,
+  matchMailbox,
+  type Mailbox,
+  senderFor,
+  validateMailboxInput,
   type EmailRow,
   htmlToText,
   type InboxDb,
@@ -106,6 +110,11 @@ Deno.test("token comparison", () => {
 });
 
 // A tiny in-memory stand-in for the database.
+const BOXES: Mailbox[] = [
+  { id: "11111111-1111-4111-8111-111111111111", name: "Contact", address: "contact@topsuppliesonline.com", inbound_local: "contact" },
+  { id: "22222222-2222-4222-8222-222222222222", name: "Sales", address: "sales@topsuppliesonline.com", inbound_local: "sales" },
+];
+
 function fakeDb() {
   const rows: EmailRow[] = [];
   const archived = new Set<string>();
@@ -121,6 +130,7 @@ function fakeDb() {
       rows.push(row);
       return Promise.resolve("inserted");
     },
+    mailboxes: () => Promise.resolve(BOXES),
     unarchive: (key) => {
       unarchived.push(key);
       archived.delete(key);
@@ -225,7 +235,7 @@ Deno.test("attachments", () => {
 
 Deno.test("new email: validation", () => {
   const ok = validateComposeInput({ to: "  Client@Example.com ", subject: "Quote\r\nBcc: evil@x.com", text: " Hello " });
-  assert.deepEqual(ok, { ok: true, to: "client@example.com", subject: "Quote Bcc: evil@x.com", text: "Hello" }); // no header injection
+  assert.deepEqual(ok, { ok: true, to: "client@example.com", subject: "Quote Bcc: evil@x.com", text: "Hello", mailboxId: null }); // no header injection
   assert.equal(validateComposeInput({ to: "nope", subject: "s", text: "t" }).ok, false);
   assert.equal(validateComposeInput({ to: "a@b.co,c@d.co", subject: "s", text: "t" }).ok, false); // one recipient only
   assert.equal(validateComposeInput({ to: "a@b.co;c@d.co", subject: "s", text: "t" }).ok, false);
@@ -244,4 +254,48 @@ Deno.test("new email: Brevo request", () => {
   assert.deepEqual(p.replyTo, { email: "inbox@reply.topsuppliesonline.com", name: "TOP Supplies" });
   assert.equal(p.headers, undefined); // nothing to thread with
   assert.ok(!String(p.htmlContent).includes("<1>") && String(p.htmlContent).includes("&lt;1&gt;"));
+});
+
+Deno.test("recipients: To, Cc and forwarding headers are all collected", () => {
+  const [m] = parseBrevoPayload({ items: [{ From: { Address: "a@b.co" }, To: [{ Address: "Sales@Reply.topsuppliesonline.com" }], Cc: [{ Address: "x@y.co" }], Headers: { "X-Forwarded-To": "Contact <contact@topsuppliesonline.com>", "Delivered-To": "sales@reply.topsuppliesonline.com" } }] });
+  assert.deepEqual(m.recipients, ["sales@reply.topsuppliesonline.com", "x@y.co", "contact@topsuppliesonline.com"]);
+});
+
+Deno.test("mailbox matching", () => {
+  const [contact, sales] = BOXES;
+  assert.equal(matchMailbox(["sales@reply.topsuppliesonline.com"], BOXES), sales.id);
+  assert.equal(matchMailbox(["SALES@topsuppliesonline.com"], BOXES), sales.id);
+  assert.equal(matchMailbox(["x@y.co", "contact@reply.topsuppliesonline.com"], BOXES), contact.id);
+  // the forwarded public address wins over an alias of another mailbox
+  assert.equal(matchMailbox(["sales@reply.topsuppliesonline.com", "contact@topsuppliesonline.com"], BOXES), contact.id);
+  assert.equal(matchMailbox(["test@reply.topsuppliesonline.com"], BOXES), null);
+  assert.equal(matchMailbox(["sales@evil.com"], BOXES), null); // right name, wrong domain
+  assert.equal(matchMailbox([], BOXES), null);
+});
+
+Deno.test("received mail is filed in the right mailbox", async () => {
+  const { db, rows } = fakeDb();
+  await processInbound(parseBrevoPayload({ items: [
+    { Uuid: ["s1"], From: { Address: "c@x.co" }, To: [{ Address: "sales@reply.topsuppliesonline.com" }], Subject: "Price?" },
+    { Uuid: ["s2"], From: { Address: "d@x.co" }, To: [{ Address: "random@reply.topsuppliesonline.com" }], Subject: "Hello" },
+  ] }), db, new Date("2026-12-14T16:00:00Z"));
+  assert.equal(rows[0].mailbox_id, BOXES[1].id);
+  assert.equal(rows[1].mailbox_id, null);
+});
+
+Deno.test("sending from a mailbox", () => {
+  const base = { senderName: "TOP Supplies", senderEmail: "info@topsuppliesonline.com", replyToEmail: "inbox@reply.topsuppliesonline.com" };
+  assert.deepEqual(senderFor(BOXES[1], base), { senderName: "TOP Supplies", senderEmail: "sales@topsuppliesonline.com", replyToEmail: "sales@reply.topsuppliesonline.com" });
+  const withBox = validateComposeInput({ to: "a@b.co", subject: "s", text: "t", mailbox_id: BOXES[1].id });
+  assert.equal(withBox.ok && withBox.mailboxId, BOXES[1].id);
+  assert.equal(validateComposeInput({ to: "a@b.co", subject: "s", text: "t" }).ok && (validateComposeInput({ to: "a@b.co", subject: "s", text: "t" }) as { mailboxId: string | null }).mailboxId, null);
+  assert.equal(validateComposeInput({ to: "a@b.co", subject: "s", text: "t", mailbox_id: "nope" }).ok, false);
+});
+
+Deno.test("creating a mailbox: validation", () => {
+  assert.deepEqual(validateMailboxInput({ name: " Sales ", local: "Sales" }), { ok: true, name: "Sales", local: "sales", address: "sales@topsuppliesonline.com" });
+  assert.equal(validateMailboxInput({ name: "x", local: "info.team" }).ok, true);
+  for (const bad of ["", "a b", "a@b", ".x", "x.", "a..b", "x".repeat(65), "<s>", "é"]) assert.equal(validateMailboxInput({ name: "n", local: bad }).ok, false, bad);
+  assert.equal(validateMailboxInput({ name: "", local: "ok" }).ok, false);
+  assert.equal(validateMailboxInput({ name: "x".repeat(61), local: "ok" }).ok, false);
 });

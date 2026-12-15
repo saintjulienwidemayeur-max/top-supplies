@@ -1,7 +1,9 @@
 // Sends an email from the admin inbox through Brevo and saves a copy in public.emails.
 // Two kinds of request (both need a signed-in admin):
 //   reply:  { reply_to_id: "<uuid of a message>", text: "..." }
-//   new:    { to: "someone@example.com", subject: "...", text: "..." }
+//   new:    { to: "someone@example.com", subject: "...", text: "...", mailbox_id: "<uuid, optional>" }
+// Mail goes out from the chosen mailbox (public.mailboxes, e.g. sales@topsuppliesonline.com). A reply uses the
+// mailbox the original message came to.
 //
 // Called from admin.html with the signed-in admin's session (verify_jwt stays on). The function also
 // checks that the user is listed in public.admins.
@@ -22,7 +24,9 @@ import {
   isEmail,
   normalizeSubject,
   normId,
+  type Mailbox,
   type OriginalEmail,
+  senderFor,
   validateComposeInput,
   validateReplyInput,
 } from "../_shared/mail.ts";
@@ -110,6 +114,12 @@ Deno.serve(async (req: Request) => {
     replyToEmail: isEmail(replyToEmail) ? replyToEmail : senderEmail,
   };
 
+  async function mailboxById(id: string | null | undefined): Promise<Mailbox | null> {
+    if (!id) return null;
+    const { data } = await supabase.from("mailboxes").select("id, name, address, inbound_local").eq("id", id).eq("active", true).maybeSingle();
+    return (data as Mailbox | null) ?? null;
+  }
+
   const asObject = (body && typeof body === "object" ? body : {}) as Record<string, unknown>;
   const isNewMessage = asObject.reply_to_id === undefined && asObject.to !== undefined;
 
@@ -118,7 +128,11 @@ Deno.serve(async (req: Request) => {
     const input = validateComposeInput(body);
     if (!input.ok) return reply(400, { error: input.error });
 
-    const sent = await sendViaBrevo(apiKey, buildNewMessage(input.to, input.subject, input.text, cfg));
+    const box = await mailboxById(input.mailboxId);
+    if (input.mailboxId && !box) return reply(400, { error: "That mailbox does not exist or is switched off" });
+    const from = box ? senderFor(box, cfg) : cfg;
+
+    const sent = await sendViaBrevo(apiKey, buildNewMessage(input.to, input.subject, input.text, from));
     if (!sent.ok) return reply(sent.status, { error: sent.error });
 
     const threadKey = crypto.randomUUID();
@@ -128,8 +142,9 @@ Deno.serve(async (req: Request) => {
         direction: "out",
         thread_key: threadKey,
         message_id: sent.messageId,
-        from_name: cfg.senderName,
-        from_email: cfg.senderEmail,
+        mailbox_id: box?.id ?? null,
+        from_name: from.senderName,
+        from_email: from.senderEmail,
         to_email: input.to,
         subject: input.subject,
         subject_norm: normalizeSubject(input.subject),
@@ -155,13 +170,15 @@ Deno.serve(async (req: Request) => {
 
   const { data: orig, error: origError } = await supabase
     .from("emails")
-    .select("direction, from_name, from_email, reply_to, to_email, subject, message_id, thread_key")
+    .select("direction, from_name, from_email, reply_to, to_email, subject, message_id, thread_key, mailbox_id")
     .eq("id", input.replyToId)
     .maybeSingle();
   if (origError) return reply(500, { error: "Could not read the original message" });
   if (!orig) return reply(404, { error: "Message not found" });
 
-  const { payload, toEmail, subject } = buildReply(orig as OriginalEmail, input.text, cfg);
+  const origBox = await mailboxById((orig as { mailbox_id?: string | null }).mailbox_id);
+  const from = origBox ? senderFor(origBox, cfg) : cfg;
+  const { payload, toEmail, subject } = buildReply(orig as OriginalEmail, input.text, from);
   if (!isEmail(toEmail)) return reply(422, { error: "This message has no valid address to reply to" });
 
   const sent = await sendViaBrevo(apiKey, payload);
@@ -175,8 +192,9 @@ Deno.serve(async (req: Request) => {
       thread_key: (orig as OriginalEmail).thread_key,
       message_id: sent.messageId,
       in_reply_to: (orig as OriginalEmail).message_id,
-      from_name: cfg.senderName,
-      from_email: cfg.senderEmail,
+      mailbox_id: origBox?.id ?? null,
+      from_name: from.senderName,
+      from_email: from.senderEmail,
       to_email: toEmail,
       subject,
       subject_norm: normalizeSubject(subject),
