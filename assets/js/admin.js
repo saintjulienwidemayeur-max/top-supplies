@@ -12,7 +12,7 @@
   var POLL_MS = 30000;
 
   var sb = null;
-  var state = { mailbox: 'all', boxes: [], tab: 'inbox', onlyUnread: false, q: '', threads: [], activeKey: null, messages: [], drafts: {}, timer: null, signedIn: false };
+  var state = { role: '', mailbox: 'all', boxes: [], tab: 'inbox', onlyUnread: false, q: '', threads: [], activeKey: null, messages: [], drafts: {}, timer: null, signedIn: false };
 
   // ---------- small helpers ----------
   function h(tag, attrs) {
@@ -167,6 +167,7 @@
     $('read-empty').hidden = true;
     $('read-body').hidden = true;
     $('compose-form').hidden = true;
+    $('team-panel').hidden = true;
     $('mailbox-panel').hidden = false;
     $('view-app').classList.add('is-reading');
     setBoxStatus('');
@@ -198,6 +199,74 @@
     var res = await sb.functions.invoke('manage-mailbox', { body: { action: 'update', id: b.id, active: !b.active } });
     if (res.error) return setBoxStatus(await errorText(res.error), true);
     await loadBoxes();
+  }
+
+  // ---------- team (owner only) ----------
+  var ROLE_LABEL = { owner: 'Owner', sales: 'Sales', accounting: 'Accounting' };
+
+  function setTeamStatus(text, isError) {
+    var el = $('team-status');
+    el.textContent = text || '';
+    el.classList.toggle('adm-error', !!isError);
+  }
+
+  async function loadTeam() {
+    var res = await sb.functions.invoke('manage-staff', { body: { action: 'list' } });
+    if (res.error) return setTeamStatus(await errorText(res.error), true);
+    var me = res.data.me;
+    var list = $('team-list');
+    list.replaceChildren.apply(list, res.data.members.map(function (m) {
+      var select = h('select', { 'aria-label': 'Role of ' + (m.name || m.email) },
+        ['owner', 'sales', 'accounting'].map(function (r) { return h('option', { value: r, text: ROLE_LABEL[r], selected: r === m.role }); }));
+      select.addEventListener('change', function () { teamAction({ action: 'update', user_id: m.user_id, role: select.value }); });
+      return h('li', null,
+        h('span', { class: 'box-info' },
+          h('b', { text: (m.name || m.email) + (m.user_id === me ? ' (you)' : '') }),
+          h('span', { class: 'box-addr', text: m.email })),
+        select,
+        h('button', { type: 'button', class: 'btn btn-dark btn-sm', text: 'New password', onclick: function () {
+          var pw = window.prompt('New password for ' + (m.name || m.email) + ' (10 characters or more):');
+          if (pw) teamAction({ action: 'reset', user_id: m.user_id, password: pw }, 'Password changed.');
+        } }),
+        m.user_id === me ? null : h('button', { type: 'button', class: 'btn btn-dark btn-sm', text: 'Remove', onclick: function () {
+          if (window.confirm('Remove ' + (m.name || m.email) + '? They will no longer be able to sign in.')) teamAction({ action: 'remove', user_id: m.user_id }, 'Removed.');
+        } }));
+    }));
+  }
+
+  async function teamAction(body, okText) {
+    var res = await sb.functions.invoke('manage-staff', { body: body });
+    if (res.error) { setTeamStatus(await errorText(res.error), true); return loadTeam(); }
+    setTeamStatus(okText || 'Saved.');
+    await loadTeam();
+  }
+
+  async function openTeam() {
+    if (state.activeKey) state.drafts[state.activeKey] = $('reply-text').value;
+    state.activeKey = null;
+    state.messages = [];
+    ['read-empty', 'read-body', 'compose-form', 'mailbox-panel'].forEach(function (id) { $(id).hidden = true; });
+    $('team-panel').hidden = false;
+    $('view-app').classList.add('is-reading');
+    setTeamStatus('');
+    renderList();
+    $('team-title').focus({ preventScroll: true });
+    await loadTeam();
+  }
+
+  async function createMember(ev) {
+    ev.preventDefault();
+    var body = { action: 'create', name: $('team-name').value.trim(), email: $('team-email').value.trim(), role: $('team-role').value, password: $('team-password').value };
+    if (!body.name || !body.email || !body.password) return setTeamStatus('Fill in every field.', true);
+    var button = $('team-create');
+    button.disabled = true;
+    setTeamStatus('Adding...');
+    var res = await sb.functions.invoke('manage-staff', { body: body });
+    button.disabled = false;
+    if (res.error) return setTeamStatus(await errorText(res.error), true);
+    ['team-name', 'team-email', 'team-password'].forEach(function (id) { $(id).value = ''; });
+    setTeamStatus('Added ' + body.email + '. Give them the password so they can sign in.');
+    await loadTeam();
   }
 
   function renderList() {
@@ -348,6 +417,7 @@
     $('read-empty').hidden = true;
     $('compose-form').hidden = true;
     $('mailbox-panel').hidden = true;
+    $('team-panel').hidden = true;
     $('read-body').hidden = false;
     $('view-app').classList.add('is-reading');
     renderList();
@@ -368,6 +438,7 @@
     $('read-body').hidden = true;
     $('compose-form').hidden = true;
     $('mailbox-panel').hidden = true;
+    $('team-panel').hidden = true;
     $('read-empty').hidden = false;
     $('view-app').classList.remove('is-reading');
     renderList();
@@ -406,6 +477,7 @@
     $('read-empty').hidden = true;
     $('read-body').hidden = true;
     $('mailbox-panel').hidden = true;
+    $('team-panel').hidden = true;
     $('compose-form').hidden = false;
     $('view-app').classList.add('is-reading');
     setComposeStatus('');
@@ -455,6 +527,9 @@
     if (res.error || res.data !== true) return show('denied');
     state.signedIn = true;
     $('user-email').textContent = session.user && session.user.email ? session.user.email : '';
+    var roleRes = await sb.rpc('my_role');
+    state.role = typeof roleRes.data === 'string' ? roleRes.data : '';
+    $('team-open').hidden = state.role !== 'owner';
     show('app');
     await loadBoxes();
     await loadList();
@@ -465,7 +540,7 @@
   async function signOut() {
     state.signedIn = false;
     clearInterval(state.timer);
-    state.threads = []; state.messages = []; state.activeKey = null; state.drafts = {}; state.boxes = []; state.mailbox = 'all';
+    state.threads = []; state.messages = []; state.activeKey = null; state.drafts = {}; state.boxes = []; state.mailbox = 'all'; state.role = ''; $('team-open').hidden = true;
     await sb.auth.signOut();
     document.title = 'Inbox | TOP Supplies & Infrastructures';
     closeThread();
@@ -501,6 +576,9 @@
     $('compose-open').addEventListener('click', openCompose);
     $('mailboxes-open').addEventListener('click', openMailboxes);
     $('mailbox-back').addEventListener('click', closeThread);
+    $('team-open').addEventListener('click', openTeam);
+    $('team-back').addEventListener('click', closeThread);
+    $('team-form').addEventListener('submit', createMember);
     $('mailbox-form').addEventListener('submit', createBox);
     $('mailbox-filter').addEventListener('change', function (e) { state.mailbox = e.target.value; closeThread(); });
     $('compose-form').addEventListener('submit', sendCompose);

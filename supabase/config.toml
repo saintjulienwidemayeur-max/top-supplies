@@ -16,3 +16,6 @@ verify_jwt = true
 
 [functions.manage-mailbox]
 verify_jwt = true
+
+[functions.manage-staff]
+verify_jwt = true

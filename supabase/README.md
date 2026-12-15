@@ -142,3 +142,9 @@ Deploy it like the others (`verify_jwt = true`).
 - Receiving: Brevo inbound only works on the `reply` subdomain. Customers can write to `<name>@reply.topsuppliesonline.com`
   directly. To also receive mail sent to `<name>@topsuppliesonline.com`, forward that address to the `reply` one in the
   domain's email settings (GoDaddy forwarding).
+
+## Roles and team
+
+Migration `20261215010000_roles.sql` adds `admins.role` (owner, sales, accounting), `my_role()` and the table
+privileges the functions need (`service_role`). The `manage-staff` function (owner only, `verify_jwt = true`) lists,
+adds, changes, resets the password of and removes team members. The first admin is the owner.
