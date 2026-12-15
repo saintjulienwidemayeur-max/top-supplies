@@ -7,6 +7,28 @@
   var h = app.h;
   var $ = function (id) { return document.getElementById(id); };
 
+  function photoUrl(path) { return path ? app.sb.storage.from('product-images').getPublicUrl(path).data.publicUrl : ''; }
+
+  // Shrinks a photo to at most 900 px and re-encodes it as JPEG, so uploads stay small (a few tens of KB).
+  function resizeImage(file) {
+    return new Promise(function (resolve, reject) {
+      var url = URL.createObjectURL(file);
+      var img = new Image();
+      img.onload = function () {
+        URL.revokeObjectURL(url);
+        var scale = Math.min(1, 900 / Math.max(img.width, img.height));
+        var c = document.createElement('canvas');
+        c.width = Math.max(1, Math.round(img.width * scale)); c.height = Math.max(1, Math.round(img.height * scale));
+        var ctx = c.getContext('2d');
+        ctx.fillStyle = '#fff'; ctx.fillRect(0, 0, c.width, c.height);
+        ctx.drawImage(img, 0, 0, c.width, c.height);
+        c.toBlob(function (b) { b ? resolve(b) : reject(new Error('encode')); }, 'image/jpeg', 0.85);
+      };
+      img.onerror = function () { URL.revokeObjectURL(url); reject(new Error('read')); };
+      img.src = url;
+    });
+  }
+
   function canWrite() { return app.role === 'owner' || app.role === 'sales'; }
 
   function money(v, cur) {
@@ -54,6 +76,26 @@
       els.inputs = {};
       var fieldEls = cfg.fields.map(function (f) {
         var input;
+        if (f.type === 'image') {
+          els.img = { file: null, removed: false };
+          els.img.preview = h('img', { class: 'adm-photo', alt: '', hidden: true });
+          els.img.input = h('input', { type: 'file', accept: 'image/jpeg,image/png,image/webp', 'aria-label': 'Photo file' });
+          els.img.remove = h('button', { type: 'button', class: 'adm-link adm-danger', text: 'Remove photo', hidden: true });
+          els.img.input.addEventListener('change', function () {
+            var file = els.img.input.files && els.img.input.files[0];
+            if (!file) return;
+            if (!/^image\/(jpeg|png|webp)$/.test(file.type)) { els.formError.textContent = 'Choose a JPG, PNG or WebP photo.'; els.formError.hidden = false; els.img.input.value = ''; return; }
+            els.formError.hidden = true;
+            els.img.file = file; els.img.removed = false;
+            els.img.preview.src = URL.createObjectURL(file); els.img.preview.hidden = false; els.img.remove.hidden = false;
+          });
+          els.img.remove.addEventListener('click', function () {
+            els.img.file = null; els.img.removed = true; els.img.input.value = '';
+            els.img.preview.hidden = true; els.img.preview.removeAttribute('src'); els.img.remove.hidden = true;
+          });
+          els.inputs[f.name] = els.img.input;
+          return h('div', { class: 'field adm-field-full' }, f.label, h('div', { class: 'adm-photo-row' }, els.img.preview, h('div', { class: 'adm-photo-tools' }, els.img.input, els.img.remove)));
+        }
         if (f.type === 'textarea') input = h('textarea', { rows: '3', maxlength: f.max });
         else if (f.type === 'checkbox') input = h('input', { type: 'checkbox' });
         else input = h('input', { type: f.type || 'text', maxlength: f.max, placeholder: f.placeholder, step: f.type === 'number' ? '0.01' : null, min: f.type === 'number' ? '0' : null, inputmode: f.type === 'number' ? 'decimal' : null, autocomplete: 'off' });
@@ -116,6 +158,14 @@
       cfg.fields.forEach(function (f) {
         var input = els.inputs[f.name];
         var v = row ? row[f.name] : (f.def !== undefined ? f.def : '');
+        if (f.type === 'image') {
+          els.img.file = null; els.img.removed = false; els.img.input.value = '';
+          var url = v ? photoUrl(v) : '';
+          els.img.preview.hidden = !url; if (url) els.img.preview.src = url; else els.img.preview.removeAttribute('src');
+          els.img.remove.hidden = !url || !writable;
+          input.disabled = !writable;
+          return;
+        }
         if (f.type === 'checkbox') input.checked = !!v;
         else input.value = v === null || v === undefined ? '' : v;
         input.disabled = !writable;
@@ -130,6 +180,7 @@
       for (var i = 0; i < cfg.fields.length; i++) {
         var f = cfg.fields[i], input = els.inputs[f.name], v;
         if (f.type === 'checkbox') { out[f.name] = input.checked; continue; }
+        if (f.type === 'image') { out[f.name] = els.img.removed ? '' : (state.editing ? state.editing[f.name] || '' : ''); continue; }
         v = input.value.trim();
         if (f.required && !v) return { error: f.label + ' is required.' };
         if (f.type === 'number') {
@@ -151,6 +202,16 @@
       var got = collect();
       if (got.error) { els.formError.textContent = got.error; els.formError.hidden = false; return; }
       els.save.disabled = true;
+      var oldPath = state.editing && els.img ? state.editing.image_path || '' : '';
+      if (els.img && els.img.file) {
+        els.formError.hidden = true;
+        var blob;
+        try { blob = await resizeImage(els.img.file); } catch (e) { els.save.disabled = false; els.formError.textContent = 'This photo could not be read. Try another one.'; els.formError.hidden = false; return; }
+        var path = (window.crypto && crypto.randomUUID ? crypto.randomUUID() : String(Date.now())) + '.jpg';
+        var up = await app.sb.storage.from('product-images').upload(path, blob, { contentType: 'image/jpeg', upsert: false });
+        if (up.error) { els.save.disabled = false; els.formError.textContent = 'Could not upload the photo: ' + up.error.message; els.formError.hidden = false; return; }
+        got.values.image_path = path;
+      }
       var q = app.sb.from(cfg.table);
       var res = state.editing ? await q.update(got.values).eq('id', state.editing.id) : await q.insert(got.values);
       els.save.disabled = false;
@@ -159,6 +220,7 @@
         els.formError.hidden = false;
         return;
       }
+      if (els.img && oldPath && got.values.image_path !== oldPath) app.sb.storage.from('product-images').remove([oldPath]);
       els.dialogEl.close();
       await load();
     }
@@ -167,6 +229,7 @@
       if (!window.confirm('Delete ' + cfg.noun + ' "' + row.name + '"? This cannot be undone.')) return;
       var res = await app.sb.from(cfg.table).delete().eq('id', row.id);
       if (res.error) { els.status.textContent = 'Could not delete: ' + res.error.message; return; }
+      if (row.image_path) app.sb.storage.from('product-images').remove([row.image_path]);
       await load();
     }
 
@@ -205,6 +268,7 @@
     key: 'products', table: 'products', noun: 'product', plural: 'products', order: 'name', uniqueLabel: 'SKU',
     fields: [
       { name: 'name', label: 'Product name', required: true, max: 160, full: true },
+      { name: 'image_path', label: 'Photo', type: 'image' },
       { name: 'sku', label: 'SKU / part number', max: 60 },
       { name: 'unit', label: 'Unit', max: 20, def: 'pcs', placeholder: 'pcs' },
       { name: 'price_usd', label: 'Price USD', type: 'number' },
@@ -213,7 +277,7 @@
       { name: 'active', label: 'Active (can be put on a proforma)', type: 'checkbox', def: true }
     ],
     columns: [
-      { label: 'Product', render: function (r) { return h('span', null, h('b', { text: r.name }), r.sku ? h('span', { class: 'adm-sub', text: r.sku }) : null); }, cell: function (r) { return r.name; } },
+      { label: 'Product', render: function (r) { return h('span', { class: 'adm-prod' }, r.image_path ? h('img', { class: 'adm-thumb', src: photoUrl(r.image_path), alt: '', loading: 'lazy' }) : h('span', { class: 'adm-thumb adm-thumb-none', 'aria-hidden': 'true' }), h('span', null, h('b', { text: r.name }), r.sku ? h('span', { class: 'adm-sub', text: r.sku }) : null)); }, cell: function (r) { return r.name; } },
       { label: 'Unit', cell: function (r) { return r.unit; } },
       { label: 'USD', cell: function (r) { return money(r.price_usd, 'USD'); } },
       { label: 'HTG', cell: function (r) { return money(r.price_htg, 'HTG'); } },

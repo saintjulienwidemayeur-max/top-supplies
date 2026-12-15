@@ -262,3 +262,12 @@ body.adm{background:var(--concrete);min-height:100vh;display:flex;flex-direction
   .adm-nav::-webkit-scrollbar{display:none}
   .adm-nav button{white-space:nowrap;flex:none}
 }
+
+/* Product photos */
+.adm-photo-row{display:flex;align-items:center;gap:16px;flex-wrap:wrap}
+.adm-photo{width:120px;height:120px;object-fit:cover;border:1px solid var(--line);background:#fff}
+.adm-photo-tools{display:flex;flex-direction:column;gap:8px;align-items:flex-start}
+.adm-photo-tools input[type=file]{font-size:14px;padding:6px 0;border:0;width:auto}
+.adm-prod{display:flex;align-items:center;gap:12px;text-align:left}
+.adm-thumb{width:44px;height:44px;object-fit:cover;border:1px solid var(--line);flex:none;background:#fff}
+.adm-thumb-none{background:var(--concrete)}
