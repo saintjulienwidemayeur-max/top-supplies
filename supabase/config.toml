@@ -22,3 +22,6 @@ verify_jwt = true
 
 [functions.send-document]
 verify_jwt = true
+
+[functions.push]
+verify_jwt = true

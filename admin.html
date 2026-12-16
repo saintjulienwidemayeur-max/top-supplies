@@ -59,16 +59,20 @@
   <section class="adm-data" id="view-invoices" hidden aria-label="Invoices"></section>
 
   <section class="adm-app" id="view-app" hidden>
+    <div class="adm-scrim" id="folders-scrim" hidden></div>
+    <nav class="adm-tabs adm-folders" id="folders" role="tablist" aria-label="Folders" aria-orientation="vertical">
+      <button type="button" role="tab" class="is-on" data-tab="inbox" aria-selected="true"><span>Inbox</span> <b id="count-inbox"></b></button>
+      <button type="button" role="tab" data-tab="starred" aria-selected="false"><span>Starred</span></button>
+      <button type="button" role="tab" data-tab="sent" aria-selected="false"><span>Sent</span></button>
+      <button type="button" role="tab" data-tab="drafts" aria-selected="false"><span>Drafts</span> <b id="count-drafts"></b></button>
+      <button type="button" role="tab" data-tab="archive" aria-selected="false"><span>Archive</span></button>
+      <button type="button" role="tab" data-tab="trash" aria-selected="false"><span>Trash</span></button>
+    </nav>
     <aside class="adm-list" id="list-pane" aria-label="Conversations">
       <div class="adm-tools">
-        <button class="btn btn-red btn-sm adm-compose-btn" type="button" id="compose-open">New email</button>
-        <div class="adm-tabs" role="tablist" aria-label="Folders">
-          <button type="button" role="tab" class="is-on" data-tab="inbox" aria-selected="true">Inbox <b id="count-inbox"></b></button>
-          <button type="button" role="tab" data-tab="starred" aria-selected="false">Starred</button>
-          <button type="button" role="tab" data-tab="sent" aria-selected="false">Sent</button>
-          <button type="button" role="tab" data-tab="drafts" aria-selected="false">Drafts <b id="count-drafts"></b></button>
-          <button type="button" role="tab" data-tab="archive" aria-selected="false">Archive</button>
-          <button type="button" role="tab" data-tab="trash" aria-selected="false">Trash</button>
+        <div class="adm-tools-top">
+          <button class="adm-icon adm-folders-btn" type="button" id="folders-toggle" aria-label="Folders" aria-expanded="false" title="Folders">&#9776;</button>
+          <button class="btn btn-red btn-sm adm-compose-btn" type="button" id="compose-open">New email</button>
         </div>
         <div class="adm-boxrow">
           <label class="sr-only" for="mailbox-filter">Mailbox</label>

@@ -319,3 +319,27 @@ body.adm{background:var(--concrete);min-height:100vh;display:flex;flex-direction
   .adm-read-head h2{order:1}
   .adm-read-actions{order:2}
 }
+
+/* Folders on the left (Inbox, Starred, Sent, Drafts, Archive, Trash) */
+.adm-tools-top{display:flex;align-items:center;gap:10px}
+.adm-folders-btn{display:none}
+.adm-scrim{display:none}
+.adm-folders{display:flex;flex-direction:column;gap:2px;overflow:visible;padding:14px 10px;background:#fff;border-right:1px solid var(--line);min-height:0;overflow-y:auto}
+.adm-folders button{flex:none;display:flex;align-items:center;justify-content:space-between;gap:8px;width:100%;text-align:left;padding:11px 14px;background:none;border:0;border-left:3px solid transparent;border-radius:0 var(--radius) var(--radius) 0;font:inherit;font-weight:600;font-size:15px;letter-spacing:0;text-transform:none;color:var(--graphite);cursor:pointer;white-space:nowrap}
+.adm-folders button:hover{background:var(--concrete)}
+.adm-folders button.is-on{background:#FBEAEA;color:var(--carbon);border-left-color:var(--red);border-bottom-color:transparent;font-weight:700}
+.adm-folders b{font-size:12px;color:var(--red)}
+@media (min-width:1000px){
+  .adm-app{grid-template-columns:200px 360px minmax(0,1fr)}
+}
+@media (max-width:999px){
+  .adm-folders-btn{display:inline-block}
+  .adm-folders{position:fixed;z-index:30;top:56px;bottom:0;left:0;width:240px;transform:translateX(-102%);transition:transform .18s ease;box-shadow:0 0 40px rgba(14,17,22,.25);padding-top:18px}
+  .adm-app.folders-open .adm-folders{transform:none}
+  .adm-app.folders-open .adm-scrim{display:block;position:fixed;z-index:29;inset:56px 0 0 0;background:rgba(14,17,22,.45)}
+  .adm-app.folders-open .adm-scrim[hidden]{display:none}
+}
+@media (display-mode: standalone) and (max-width:999px){
+  .adm-folders{top:calc(56px + env(safe-area-inset-top))}
+  .adm-app.folders-open .adm-scrim{inset:calc(56px + env(safe-area-inset-top)) 0 0 0}
+}

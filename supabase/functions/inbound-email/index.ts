@@ -8,6 +8,7 @@
 
 import { createClient } from "npm:@supabase/supabase-js@2";
 import { type EmailRow, type InboxDb, type Mailbox, parseBrevoPayload, processInbound, tokenMatches } from "../_shared/mail.ts";
+import { notifyNewMail } from "../_shared/notify.ts";
 
 function secretKey(): string {
   const json = Deno.env.get("SUPABASE_SECRET_KEYS");
@@ -93,6 +94,13 @@ Deno.serve(async (req: Request) => {
   try {
     const mails = parseBrevoPayload(body);
     const result = await processInbound(mails, db);
+    if (result.inserted > 0) {
+      // Tell the phones, without making Brevo wait for it (and never fail the delivery because of it).
+      const job = notifyNewMail(supabase, mails.map((m) => ({ from: m.from, subject: m.subject }))).catch((e) => console.error("notify failed", e));
+      // deno-lint-ignore no-explicit-any
+      const rt = (globalThis as any).EdgeRuntime;
+      if (rt?.waitUntil) rt.waitUntil(job); else await job;
+    }
     return Response.json({ ok: true, received: mails.length, ...result });
   } catch (e) {
     console.error("inbound-email failed", e);

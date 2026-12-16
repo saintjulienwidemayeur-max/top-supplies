@@ -979,8 +979,17 @@
     $('refresh').addEventListener('click', function () { loadList(); });
     $('q').addEventListener('input', function (e) { state.q = e.target.value; renderList(); });
     $('only-unread').addEventListener('change', function (e) { state.onlyUnread = e.target.checked; renderList(); });
+    function setFolders(open) {
+      $('view-app').classList.toggle('folders-open', open);
+      $('folders-scrim').hidden = !open;
+      $('folders-toggle').setAttribute('aria-expanded', open ? 'true' : 'false');
+    }
+    $('folders-toggle').addEventListener('click', function () { setFolders(!$('view-app').classList.contains('folders-open')); });
+    $('folders-scrim').addEventListener('click', function () { setFolders(false); });
+    document.addEventListener('keydown', function (e) { if (e.key === 'Escape') setFolders(false); });
     document.querySelectorAll('.adm-tabs [data-tab]').forEach(function (btn) {
       btn.addEventListener('click', function () {
+        setFolders(false);
         state.tab = btn.getAttribute('data-tab');
         document.querySelectorAll('.adm-tabs [data-tab]').forEach(function (b) {
           var on = b === btn;
