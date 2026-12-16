@@ -406,7 +406,7 @@
 
   // A system notification for new mail, while the app is open or running in the background (a real push needs a server).
   function notifyNew(silent, unreadBefore) {
-    if (!MAIL_MODE || !silent || !('Notification' in window) || Notification.permission !== 'granted' || !document.hidden) return;
+    if (!MAIL_MODE || push.on || !silent || !('Notification' in window) || Notification.permission !== 'granted' || !document.hidden) return;
     var unreadNow = state.threads.reduce(function (n, t) { return n + t.unread; }, 0);
     if (unreadNow <= unreadBefore) return;
     var newest = state.threads.filter(function (t) { return t.unread > 0; })[0];
@@ -419,16 +419,97 @@
     }
   }
 
+  // ---------- push notifications (the phone is told even when the app is closed) ----------
+  var push = { on: false, supported: false };
+
+  function b64uToBytes(s) {
+    var t = s.replace(/-/g, '+').replace(/_/g, '/');
+    var raw = atob(t + '='.repeat((4 - t.length % 4) % 4));
+    return Uint8Array.from(raw, function (c) { return c.charCodeAt(0); });
+  }
+
+  function isIos() { return /iphone|ipad|ipod/i.test(navigator.userAgent) || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1); }
+  function isStandalone() { return (window.matchMedia && window.matchMedia('(display-mode: standalone)').matches) || navigator.standalone === true; }
+
+  function paintPushButton() {
+    var btn = $('notify-btn');
+    if (!btn) return;
+    var denied = 'Notification' in window && Notification.permission === 'denied';
+    btn.hidden = !MAIL_MODE || (!push.supported && !(isIos() && !isStandalone())) || (denied && !push.on);
+    btn.textContent = push.on ? 'Notifications on' : 'Turn on notifications';
+    btn.setAttribute('aria-pressed', push.on ? 'true' : 'false');
+  }
+
+  async function pushCall(body) { return sb.functions.invoke('push', { body: body }); }
+
+  async function enablePush() {
+    if (!push.supported) {
+      window.alert('To get notifications on an iPhone, open the Share menu in Safari, choose "Add to Home Screen", then open TOP Mail from the Home Screen and try again.');
+      return;
+    }
+    var btn = $('notify-btn');
+    btn.disabled = true;
+    try {
+      var perm = await Notification.requestPermission();
+      if (perm !== 'granted') { paintPushButton(); return; }
+      var reg = await navigator.serviceWorker.ready;
+      var k = await pushCall({ action: 'key' });
+      if (k.error) throw new Error(await errorText(k.error));
+      var sub = await reg.pushManager.getSubscription();
+      if (!sub) sub = await reg.pushManager.subscribe({ userVisibleOnly: true, applicationServerKey: b64uToBytes(k.data.publicKey) });
+      var saved = await pushCall({ action: 'subscribe', subscription: sub.toJSON(), userAgent: navigator.userAgent });
+      if (saved.error) throw new Error(await errorText(saved.error));
+      push.on = true;
+      pushCall({ action: 'test' });
+    } catch (e) {
+      window.alert('Could not turn on notifications: ' + (e && e.message ? e.message : e));
+    } finally {
+      btn.disabled = false;
+      paintPushButton();
+    }
+  }
+
+  async function disablePush() {
+    var btn = $('notify-btn');
+    btn.disabled = true;
+    try {
+      var reg = await navigator.serviceWorker.ready;
+      var sub = await reg.pushManager.getSubscription();
+      if (sub) { await pushCall({ action: 'unsubscribe', endpoint: sub.endpoint }); await sub.unsubscribe(); }
+      push.on = false;
+    } catch (e) { /* the button shows the real state below */ }
+    btn.disabled = false;
+    paintPushButton();
+  }
+
+  // After sign-in: if this device already allowed notifications, make sure the server knows it.
+  async function syncPush() {
+    if (!MAIL_MODE || !push.supported) return paintPushButton();
+    try {
+      if (Notification.permission === 'granted') {
+        var reg = await navigator.serviceWorker.ready;
+        var sub = await reg.pushManager.getSubscription();
+        if (sub) {
+          var r = await pushCall({ action: 'subscribe', subscription: sub.toJSON(), userAgent: navigator.userAgent });
+          push.on = !r.error;
+        }
+      }
+    } catch (e) { push.on = false; }
+    paintPushButton();
+  }
+
   function setupApp() {
     if (!MAIL_MODE) return;
-    if ('serviceWorker' in navigator) navigator.serviceWorker.register('/sw.js').catch(function () { /* the app works without it */ });
-    var btn = $('notify-btn');
-    if (btn && 'Notification' in window && Notification.permission === 'default') {
-      btn.hidden = false;
-      btn.addEventListener('click', function () {
-        Notification.requestPermission().then(function () { btn.hidden = true; });
+    push.supported = 'serviceWorker' in navigator && 'PushManager' in window && 'Notification' in window;
+    if ('serviceWorker' in navigator) {
+      navigator.serviceWorker.register('/sw.js').catch(function () { /* the app works without it */ });
+      navigator.serviceWorker.addEventListener('message', function (e) {
+        if (e.data && e.data.type === 'new-mail' && state.signedIn) loadList(true);
       });
     }
+    var btn = $('notify-btn');
+    if (btn) btn.addEventListener('click', function () { if (push.on) disablePush(); else enablePush(); });
+    paintPushButton();
   }
 
   async function loadList(silent) {
@@ -897,6 +978,7 @@
     state.role = typeof roleRes.data === 'string' ? roleRes.data : '';
     $('team-open').hidden = state.role !== 'owner';
     show('app');
+    syncPush();
     await loadBoxes();
     await loadList();
     clearInterval(state.timer);
@@ -904,9 +986,16 @@
   }
 
   async function signOut() {
+    if (push.on) {   // this device should not get this person's mail after signing out
+      try {
+        var reg = await navigator.serviceWorker.ready;
+        var sub = await reg.pushManager.getSubscription();
+        if (sub) await pushCall({ action: 'unsubscribe', endpoint: sub.endpoint });
+      } catch (e) { /* signing out must not fail because of this */ }
+    }
     state.signedIn = false;
     clearInterval(state.timer);
-    state.threads = []; state.messages = []; state.activeKey = null; state.drafts = {}; state.dbDrafts = []; state.replyDraftIds = {}; state.composeDraftId = null; state.boxes = []; state.mailbox = 'all'; state.role = ''; $('team-open').hidden = true; section = 'inbox';
+    state.threads = []; state.messages = []; state.activeKey = null; state.drafts = {}; state.dbDrafts = []; state.replyDraftIds = {}; state.composeDraftId = null; state.boxes = []; state.mailbox = 'all'; state.role = ''; $('team-open').hidden = true; section = 'inbox'; push.on = false; paintPushButton();
     await sb.auth.signOut();
     document.title = 'Inbox | TOP Supplies & Infrastructures';
     closeThread();

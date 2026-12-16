@@ -194,3 +194,14 @@ that received mail), Starred, Sent, Drafts, Archive, Trash (Delete forever works
 archived or trashed conversation brings it back to the Inbox. Mailbox signatures are edited in Mailboxes; replies add the
 signature and the quoted message unless you untick the box. Cc, Bcc and attachments (5 files, 3 MB in total) are sent by
 `send-reply`. Attachments of sent mail are not kept and are not forwarded.
+
+## Push notifications
+
+Migration `20261216000000_push.sql` adds `push_config` (the VAPID key pair, created by the `push` function the first
+time it is asked for; nothing to set up by hand) and `push_subscriptions` (one row per phone or computer). Both tables are
+only used by the Edge Functions. In the TOP Mail app the button "Turn on notifications" subscribes the device through the
+`push` function; `inbound-email` then calls `notifyNewMail` after saving new mail, which sends an encrypted Web Push
+message (RFC 8291) to every subscribed device. `sw.js` shows it, refreshes the app instead when it is open in front, and
+sets the unread number on the app icon. Devices the push service reports as gone are removed. Only known push services
+(Google, Mozilla, Apple, Microsoft) are ever called. On an iPhone this works for the app added to the Home Screen (iOS
+16.4 or later). The encryption and the signature are tested by a round trip in `_shared/webpush_test.ts`.
